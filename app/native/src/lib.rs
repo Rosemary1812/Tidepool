@@ -36,12 +36,14 @@ impl Personal {
                     .map_err(|e| e.to_string())?;
             }
             let home = std::env::var("HOME").unwrap_or_default();
-            let path = format!("{home}/.local/share/fnm/aliases/default/bin:{home}/.local/share/fnm/node-versions/v22.23.2/installation/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:{}", std::env::var("PATH").unwrap_or_default());
+            let path = format!("{home}/.local/bin:{home}/.grok/bin:{home}/.local/share/fnm/aliases/default/bin:{home}/.local/share/fnm/node-versions/v22.23.2/installation/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:{}", std::env::var("PATH").unwrap_or_default());
             let log = std::fs::OpenOptions::new().create(true).append(true)
                 .open(root.join("daemon.log")).map_err(|e| e.to_string())?;
             std::process::Command::new(daemon)
                 .env("PATH", path)
-                .env("PERSONAL_EXTENSION", resources.join("coordinator.mjs"))
+                .env("PERSONAL_EXTENSION", resources.join("extensions/coordinator.mjs"))
+                .env("PERSONAL_EXTERNAL", resources.join("engines/agent.py"))
+                .env("PERSONAL_WUU", resources.join("wuu/personal-wuu"))
                 .stdin(std::process::Stdio::null())
                 .stderr(log.try_clone().map_err(|e| e.to_string())?)
                 .stdout(log)

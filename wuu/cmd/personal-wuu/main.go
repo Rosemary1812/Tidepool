@@ -166,7 +166,7 @@ func (r *runtime) run(ctx context.Context, c command) (string, error) {
 	return res.Content, turnErr
 }
 func newRuntime() (*runtime, error) {
-	r := &runtime{dir: os.Getenv("PERSONAL_AGENT_DIR"), session: os.Getenv("PERSONAL_AGENT_SESSION"), name: env("PERSONAL_AGENT_NAME", "小满"), duty: os.Getenv("PERSONAL_AGENT_DUTY"), model: env("PERSONAL_WUU_MODEL", "gpt-6.1-terra")}
+	r := &runtime{dir: os.Getenv("PERSONAL_AGENT_DIR"), session: os.Getenv("PERSONAL_AGENT_SESSION"), name: env("PERSONAL_AGENT_NAME", "Mushroom"), duty: os.Getenv("PERSONAL_AGENT_DUTY"), model: env("PERSONAL_WUU_MODEL", "gpt-6.1-terra")}
 	if r.dir == "" || !filepath.IsLocal(r.session) || filepath.Base(r.session) != r.session || os.Getenv("PERSONAL_AGENT_ID") == "" {
 		return nil, fmt.Errorf("workspace did not provide Agent directory, identity and session")
 	}

@@ -48,7 +48,7 @@ fn start(app: &App, member: &Member, token: &str) -> Result<Process, String> {
         "wuu" => std::env::var_os("PERSONAL_WUU")
             .map(PathBuf::from)
             .unwrap_or_else(|| repo().join("wuu/bin/personal-wuu")),
-        "codex" | "claude" => std::env::var_os("PERSONAL_EXTERNAL")
+        k if model::kernel(k).is_ok() => std::env::var_os("PERSONAL_EXTERNAL")
             .map(PathBuf::from)
             .unwrap_or_else(|| repo().join("engines/agent.py")),
         _ => return Err("不支持的内核".into()),
@@ -94,6 +94,9 @@ fn start(app: &App, member: &Member, token: &str) -> Result<Process, String> {
         .env("PERSONAL_AGENT_DIR", &dir)
         .env("PERSONAL_AGENT_NAME", &settings.name)
         .env("PERSONAL_AGENT_DUTY", &settings.duty)
+        .env("PERSONAL_ACP_COMMAND", &settings.acp_command)
+        .env("PERSONAL_ACP_ARGS", json!(&settings.acp_args).to_string())
+        .env("PERSONAL_ACP_MODEL", &settings.acp_model)
         .env("PERSONAL_CODEX", &settings.codex_path)
         .current_dir(&settings.workspace)
         .stdin(Stdio::piped())

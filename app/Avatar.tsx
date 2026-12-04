@@ -74,7 +74,7 @@ export function Avatar(p: { state: AvatarState; size: number; static?: boolean; 
     let previous = Date.now();
     return subscribe(now => { elapsed += now - previous; previous = now; draw(); });
   });
-  return <View testID={p.id} accessibilityLabel={`${p.name ?? "小满"}，${avatarLabels[p.state]}`} role="image" onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} style={{ width: p.size, height: p.size }}>
+  return <View testID={p.id} accessibilityLabel={`${p.name ?? "Mushroom"}，${avatarLabels[p.state]}`} role="image" onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} style={{ width: p.size, height: p.size }}>
     <Canvas testID={`${p.id ?? "avatar"}-${p.state}-${live() ? "animated" : "still"}`} style={{ position: "absolute", left: -p.size * .12, top: -p.size * .12, width: p.size * 1.24, height: p.size * 1.24 }} draw={cx => {
       const eyes = frame();
       // Wuu's SVG uses visible overflow: the single earpiece extends past x=100.

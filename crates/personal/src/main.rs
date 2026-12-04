@@ -135,6 +135,7 @@ impl App {
                 let settings: Settings =
                     serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
                 model::kernel(&settings.kernel)?;
+                settings.validate_acp()?;
                 if settings.name.trim().is_empty() || !PathBuf::from(&settings.workspace).is_dir() {
                     return Err("名字或工作目录无效".into());
                 }
@@ -150,7 +151,15 @@ impl App {
                     if a.queue.iter().any(|q| q.status == "sending") {
                         return Err("请等待当前回合结束后切换设置".into());
                     }
-                    if a.settings.kernel != settings.kernel {
+                    let changed_command = settings.kernel == "custom"
+                        && (a.settings.acp_command != settings.acp_command
+                            || a.settings.acp_args != settings.acp_args);
+                    let restore_default_model = !a.settings.acp_model.is_empty() && settings.acp_model.is_empty();
+                    if a.settings.kernel != settings.kernel
+                        || a.settings.workspace != settings.workspace
+                        || changed_command
+                        || restore_default_model
+                    {
                         a.session = id();
                         let context = a.messages.iter().rev().take(24).collect::<Vec<_>>();
                         let context = context

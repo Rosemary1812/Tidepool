@@ -1,6 +1,6 @@
-# Personal
+# Spore
 
-独立的 macOS Agent 工作空间。首次打开直接与小满聊天。你可以说“建一个叫阿青的设计 Agent，让它列出检查相册动效的三项工作”，也可以从侧栏打开阿青，直接补充要求。点击顶部名字编辑身份；点击小球查看事项、报告和设置。在助手设置里为当前 Agent 选择 Wuu、Codex、Claude 或 Pi 内核。
+独立的 macOS Agent 工作空间。首次打开直接与 Mushroom 聊天。你可以说“建一个叫阿青的设计 Agent，让它列出检查相册动效的三项工作”，也可以从侧栏打开阿青，直接补充要求。点击顶部名字编辑身份；点击小球查看事项、报告和设置。在助手设置里为每位 Agent 选择内核，也可填写自定义 ACP 的名称、可执行文件和参数。
 
 ## 从源码运行
 
@@ -19,16 +19,51 @@
 ./scripts/personal rpc daemon_exit
 ```
 
+## 内核与登录
+
+Wuu 使用本机 Codex 登录，Pi 使用自己的 RPC、提供方配置与扩展。Claude Code 使用 stream-json 和 MCP，Codex 使用 app-server 和动态工具。先在终端确认对应 CLI 能完成一次对话。
+
+以下命令使用 ACP v1 的标准输入输出。Spore 将当前工作目录及委派工具的 MCP 服务传入会话。每个命令均可用自定义 ACP 配置覆盖，参数字段填写 JSON 字符串数组，例如 `["--acp"]`。自定义程序以当前用户身份运行。使用可信的本地程序。
+
+| 内核 | 启动命令 | 登录或提供方配置 |
+| --- | --- | --- |
+| Devin | `devin acp` | Devin CLI 登录或 Devin API key |
+| Cursor | `cursor-agent acp` | Cursor CLI 登录或 Cursor API key |
+| OpenCode | `opencode acp` | `opencode auth login` 配置的提供方 |
+| Gemini CLI | `gemini --acp` | Gemini CLI 的 Google 登录或模型 API key |
+| GitHub Copilot | `copilot --acp` | 有 Copilot 权限的 GitHub 账号 |
+| Kimi CLI | `kimi acp` | Kimi CLI 的账号或模型配置 |
+| Qwen Code | `qwen --acp` | Qwen CLI 的模型提供方配置 |
+| DeepSeek Harness | `dsh --profile acp` | DeepSeek Harness 的提供方配置 |
+| Grok | `grok --no-auto-update agent --no-leader stdio` | 本机 Grok 登录或 xAI key |
+| Goose | `goose acp` | Goose 已配置的模型提供方 |
+| Antigravity | `agy acp` | Antigravity 账号；也可使用独立 agy_acp_server |
+| Kiro | `kiro-cli acp` | Kiro CLI 登录 |
+| Amp | `amp-acp` | Amp 登录或 Amp API key，需另装 ACP 适配器 |
+| Qoder | `qoder --acp` | Qoder CLI 登录 |
+
+启动参数参考 [ACP Registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json)、[Qoder 文档](https://docs.qoder.com/cli/acp)、[OpenCode 文档](https://opencode.ai/docs/acp/) 和 pipi 的本地启动预设。CLI 的版本、账号权限和模型额度会影响可用性。
+
+**授权。** 工具是否需要确认由 CLI 决定。Spore 显示内核发来的单次授权，拒绝或取消也会回送到原请求。只有永久授权选项时会取消。Spore 没有向 ACP 内核开放客户端文件或终端 API；CLI 本身仍按其本地权限运行。
+
+**模型。** 留空沿用 CLI 配置。填写 ACP 模型值时，Spore 根据会话响应使用模型配置项或模型切换接口。内核没有提供接口或拒绝该值时，聊天会显示错误。
+
+**恢复。** 每个 Agent 单独绑定原生会话。重启后优先使用内核声明的 load 或 resume。两者都未声明时，每回合新建会话，只传入最近已完成对话的至多 16,000 个字符。原生恢复失败会显示错误。Spore 自身保存身份、事项、审阅和聊天记录。断连后执行结果不明的输入需要核查。
+
 ## 验证
 
 ```sh
 ./scripts/personal check
 ./scripts/personal test
 ./scripts/personal avatar-test
+python3 tests/acp.py
+python3 tests/acp.py --ui
 python3 tests/agent_workspace.py --primary wuu --worker codex
 python3 tests/agent_handoff.py
 python3 tests/agent_chain.py
 ```
+
+ACP 协议测试使用本地子进程替身。加 `--ui` 会用 NSH 操作自定义 ACP 设置和授权按钮。用已登录的 Devin、Claude 做桌面验收时，在独立的 `PERSONAL_HOME` 下启动后台，再用同一环境运行 `nsh test app/AcpLive.test.tsx --target macos`。
 
 真实引擎测试使用临时工作目录并消耗模型额度。委派测试核查执行者写出的文件、审阅结果、身份与重启后的事项。内核交接测试在执行者工作时切换委托方内核，核对投递次数。测试前运行一次开发启动，或分别构建 Wuu 和 Rust 后台。
 
