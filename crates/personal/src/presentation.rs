@@ -1,5 +1,6 @@
 use super::*;
 use serde::Deserialize;
+use std::os::unix::fs::OpenOptionsExt;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -13,7 +14,26 @@ struct FilesInput {
     #[serde(default)]
     caption: String,
 }
+fn file_kind(path: &std::path::Path) -> &'static str {
+    match path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase().as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "bmp" => "image",
+        "mp4" | "mov" | "m4v" | "webm" => "video",
+        "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" => "audio",
+        _ => "file",
+    }
+}
 impl App {
+    pub(crate) fn attachment_data(&self, text: &str) -> Value {
+        let root = self.root.join("attachments");
+        let files: Vec<Value> = text.lines().filter_map(|line| {
+            let path = PathBuf::from(line.strip_prefix("- `")?.strip_suffix('`')?);
+            if !path.starts_with(&root) || path.components().any(|p| matches!(p, std::path::Component::ParentDir)) { return None; }
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            Some(json!({"id":path.to_string_lossy(),"name":name,"kind":file_kind(&path),"size":fs::metadata(&path).map(|m| m.len()).unwrap_or(0),"path":path}))
+        }).take(10).collect();
+        json!({"files":files,"caption":"附件"})
+    }
+
     pub(crate) fn append_presentation(&self, aid: &str, mut content: Presentation, fallback_text: String) -> Result<Value, String> {
         self.edit(|w| {
             let member = w.member_mut(aid)?;
@@ -45,7 +65,7 @@ impl App {
             for entry in input.files {
                 let source = PathBuf::from(&entry.path);
                 let source = if source.is_absolute() { source } else { PathBuf::from(&workspace).join(source) };
-                let mut file = File::open(&source).map_err(|e| format!("{}: {e}", source.display()))?;
+                let mut file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&source).map_err(|e| format!("{}: {e}", source.display()))?;
                 let meta = file.metadata().map_err(|e| e.to_string())?;
                 if !meta.is_file() || meta.len() > 100 * 1024 * 1024 {
                     return Err("仅支持不超过 100 MB 的普通本地文件".into());
@@ -57,18 +77,13 @@ impl App {
                 let size = std::io::copy(&mut std::io::Read::by_ref(&mut file).take(100 * 1024 * 1024 + 1), &mut target).map_err(|e| e.to_string())?;
                 if size > 100 * 1024 * 1024 { return Err("文件过大".into()); }
                 target.sync_all().map_err(|e| e.to_string())?;
-                let ext = source.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-                let kind = match ext.as_str() {
-                    "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "bmp" => "image",
-                    "mp4" | "mov" | "m4v" | "webm" => "video",
-                    "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" => "audio",
-                    _ => "file",
-                };
+                let kind = file_kind(&source);
                 files.push(json!({"id":fid,"name":name,"path":path,"kind":kind,"size":size}));
             }
             let fallback = if input.caption.is_empty() { format!("展示了 {} 个文件", files.len()) } else { input.caption.clone() };
             let content = Presentation { id:pid, kind:"files".into(), version:1,
                 data:json!({"files":files,"caption":input.caption}).to_string(), ..Default::default() };
+            File::open(&dir).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
             self.append_presentation(aid, content, fallback)
         })();
         if result.is_err() { let _ = fs::remove_dir_all(dir); }

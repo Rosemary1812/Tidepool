@@ -42,6 +42,8 @@ impl Personal {
             std::process::Command::new(daemon)
                 .env("PATH", path)
                 .env("PERSONAL_EXTENSION", resources.join("coordinator.mjs"))
+                .env("PERSONAL_WUU", resources.join("personal-wuu"))
+                .env("PERSONAL_EXTERNAL", resources.join("engines/agent.py"))
                 .stdin(std::process::Stdio::null())
                 .stderr(log.try_clone().map_err(|e| e.to_string())?)
                 .stdout(log)
@@ -146,6 +148,26 @@ impl Personal {
         })
         .await
         .map_err(|e| e.to_string())?
+    }
+    /// Resolve attachment previews from a saved input draft.
+    pub async fn attachment_preview(text: String) -> Result<String, String> {
+        blocking(move || request("attachment_preview", json!({"text":text})).map(|v| v.to_string()))
+            .await.map_err(|e| e.to_string())?
+    }
+    /// Open a stored file or show it in Finder after a user action.
+    pub async fn open_media(path: String, reveal: bool) -> Result<(), String> {
+        blocking(move || {
+            let path = std::path::PathBuf::from(path).canonicalize().map_err(|e| e.to_string())?;
+            let root = personal::data_dir().canonicalize().map_err(|e| e.to_string())?;
+            if !path.starts_with(root.join("presentations")) && !path.starts_with(root.join("attachments")) {
+                return Err("文件不在附件存储中".into());
+            }
+            let mut command = std::process::Command::new("/usr/bin/open");
+            if reveal { command.arg("-R"); }
+            let status = command.arg(&path).status().map_err(|e| e.to_string())?;
+            if !status.success() { return Err("无法打开文件".into()); }
+            Ok(())
+        }).await.map_err(|e| e.to_string())?
     }
     /// Restore a draft from the private data directory.
     pub fn draft(key: String) -> String {
