@@ -114,10 +114,11 @@ impl App {
             "present_ui" => self.present_ui(&aid, args),
             "ui_submit" => self.ui_submit(&aid, args),
             "present_files" => self.present_files(&aid, args),
+            "attachment_preview" => Ok(self.attachment_data(&text(args, "text"))),
             "context" => {
                 let s = snapshot()?;
                 Ok(
-                    json!({"agent_id":aid,"name":s.settings.name,"duty":s.settings.duty,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"memories":s.memories,"agents":s.agents}),
+                    json!({"agent_id":aid,"name":s.settings.name,"duty":s.settings.duty,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"memories":s.memories,"agents":s.agents}),
                 )
             }
             "agent_list" => Ok(json!(snapshot()?.agents)),
@@ -125,14 +126,24 @@ impl App {
             "chat" => {
                 let message = required(args, "text")?;
                 let mid = required(args, "id")?;
+                let attachments = self.attachment_data(&message);
                 self.edit(|w| {
                     w.chat(
                         &aid,
-                        mid,
+                        mid.clone(),
                         message,
                         text(args, "replyTo"),
                         text(args, "taskId"),
                     )?;
+                    let member = w.member_mut(&aid)?;
+                    if attachments["files"].as_array().is_some_and(|f| !f.is_empty()) {
+                        let session = member.session.clone();
+                        if let Some(message) = member.messages.iter_mut().find(|m| m.id == mid) {
+                            if message.content.is_empty() {
+                                message.content.push(Presentation { id: id(), kind: "files".into(), version: 1, agent_id: aid.clone(), session, data: attachments.to_string() });
+                            }
+                        }
+                    }
                     Ok(())
                 })?;
                 self.wake(&aid);
