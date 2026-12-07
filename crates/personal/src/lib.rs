@@ -65,10 +65,28 @@ pub struct Settings {
     pub duty: String,
     pub name: String,
     pub workspace: String,
+    #[serde(default)]
+    pub acp_command: String,
+    #[serde(default)]
+    pub acp_name: String,
+    #[serde(default)]
+    pub acp_args: Vec<String>,
+    #[serde(default)]
+    pub acp_model: String,
     pub pi_path: String,
     pub codex_path: String,
     pub provider: String,
     pub model: String,
+}
+impl Settings {
+    pub fn validate_acp(&self) -> Result<(), String> {
+        if self.kernel == "custom"
+            && (self.acp_name.trim().is_empty() || self.acp_command.trim().is_empty())
+        {
+            return Err("请填写自定义 ACP 的名称和可执行文件".into());
+        }
+        Ok(())
+    }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]

@@ -44,7 +44,7 @@ impl Member {
         }
     }
     pub fn writes_project(&self) -> bool {
-        matches!(self.settings.kernel.as_str(), "codex" | "claude")
+        !matches!(self.settings.kernel.as_str(), "pi" | "wuu")
     }
     fn link(&mut self, text: String, agent: &str, task: &str) {
         self.messages.push(Message {
@@ -187,6 +187,10 @@ impl Workspace {
         if let Some(k) = args["kernel"].as_str() {
             settings.kernel = kernel(k)?.into()
         }
+        if settings.kernel != self.member(caller)?.settings.kernel {
+            settings.acp_model.clear();
+        }
+        settings.validate_acp()?;
         let member = Member::new(settings);
         let summary = member.summary();
         self.member_mut(caller)?.link(
@@ -533,7 +537,9 @@ impl Workspace {
 }
 pub fn kernel(value: &str) -> Result<&str, String> {
     match value {
-        "wuu" | "pi" | "codex" | "claude" => Ok(value),
+        "wuu" | "pi" | "codex" | "claude" | "devin" | "cursor" | "opencode" | "gemini"
+        | "copilot" | "kimi" | "qwen" | "dsh" | "grok" | "goose" | "antigravity"
+        | "kiro" | "amp" | "qoder" | "custom" => Ok(value),
         _ => Err("不支持的内核".into()),
     }
 }

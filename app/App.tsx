@@ -23,7 +23,7 @@ const c = {
   accent: "#3566f0",
 };
 const row: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 8 };
-const defaultSettings: Settings = { name: "小满", duty: "", kernel: "wuu", workspace: "", piPath: "pi", codexPath: "codex", provider: "", model: "" };
+const defaultSettings: Settings = { acpName: "", acpCommand: "", acpArgs: [], acpModel: "", name: "小满", duty: "", kernel: "wuu", workspace: "", piPath: "pi", codexPath: "codex", provider: "", model: "" };
 const statuses: Record<string, string> = { waiting: "等待协作结果", idle: "随时在这里", connecting: "正在连接", running: "正在处理", starting: "准备执行", approval: "需要你确认", stopping: "正在停止", review: "等待检查", completed: "已完成", failed: "执行失败", error: "连接有问题", cancelled: "已停止", unknown: "需要核查", queued: "等待发送", sent: "已发送", sending: "正在发送", interrupted: "已中断" };
 const status = (value: string) => statuses[value] ?? value;
 const activeTask = (t: Task) => ["queued", "starting", "running", "approval", "stopping"].includes(t.status);
@@ -42,13 +42,25 @@ function Field(p: { label: string; value: string; onChange: (v: string) => void;
       style={{ height: 38, paddingHorizontal: 10, fontSize: 14, color: c.text, backgroundColor: c.bubble, borderRadius: 9 }} />
   </View>;
 }
+const kernelLabels: Record<string, string> = {
+  claude: "Claude Code", codex: "Codex", devin: "Devin", cursor: "Cursor", opencode: "OpenCode",
+  gemini: "Gemini CLI", copilot: "GitHub Copilot", kimi: "Kimi CLI", qwen: "Qwen Code",
+  dsh: "DeepSeek Harness", grok: "Grok", goose: "Goose", antigravity: "Antigravity",
+  kiro: "Kiro", amp: "Amp", qoder: "Qoder", custom: "自定义 ACP",
+};
 function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
   const name = signal(p.value.name), workspace = signal(p.value.workspace), pi = signal(p.value.piPath), codex = signal(p.value.codexPath), provider = signal(p.value.provider), model = signal(p.value.model);
   const duty = signal(p.value.duty), kernel = signal(p.value.kernel);
+  const acpName = signal(p.value.acpName), acpCommand = signal(p.value.acpCommand);
+  const acpArgs = signal(JSON.stringify(p.value.acpArgs)), acpModel = signal(p.value.acpModel);
+  const isAcp = () => !["wuu", "pi", "claude", "codex"].includes(kernel());
   const advanced = signal(false), saving = signal(false), saved = signal(false), error = signal("");
   async function save() {
     saving.set(true); error.set(""); saved.set(false);
-    try { await p.save({ ...p.value, name: name().trim() || p.value.name, duty: duty().trim(), kernel: kernel(), workspace: workspace(), piPath: pi(), codexPath: codex(), provider: provider(), model: model() }); saved.set(true); p.close(); }
+    try {
+      const args: unknown = kernel() === "custom" ? JSON.parse(acpArgs()) : p.value.acpArgs;
+      if (!Array.isArray(args) || !args.every((arg: unknown) => typeof arg === "string")) throw new Error("参数需要填写 JSON 字符串数组");
+      await p.save({ ...p.value, acpArgs: args, acpName: acpName(), acpCommand: acpCommand().trim(), acpModel: acpModel().trim(), name: name().trim() || p.value.name, duty: duty().trim(), kernel: kernel(), workspace: workspace(), piPath: pi(), codexPath: codex(), provider: provider(), model: model() }); saved.set(true); p.close(); }
     catch (e) { error.set(String(e)); } finally { saving.set(false); }
   }
   const content = <>
@@ -56,12 +68,18 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
     <View style={{ gap: 16 }}>
       <If when={p.identity} else={<View style={{ gap: 14 }}>
         <Text style={{ fontSize: 12, color: c.muted }}>Agent 内核</Text>
-        <View style={row}><Each of={["wuu", "codex", "claude", "pi"]}>{k => <Action label={k()} primary={kernel() === k()} onPress={() => { kernel.set(k()); saved.set(false); }} />}</Each></View>
+        <View style={{ ...row, flexWrap: "wrap" }}><Each of={["wuu", "pi", "codex", "claude", "devin", "cursor", "opencode", "gemini", "copilot", "kimi", "qwen", "dsh", "grok", "goose", "antigravity", "kiro", "amp", "qoder", "custom"]}>{k => <Action label={k() === "custom" && acpName() ? acpName() : kernelLabels[k()] ?? k()} primary={kernel() === k()} onPress={() => { if (kernel() !== k()) acpModel.set(""); kernel.set(k()); saved.set(false); }} />}</Each></View>
+        <If when={kernel() === "custom"}><View style={{ gap: 8 }}>
+          <Field label="ACP 名称" value={acpName()} onChange={v => { acpName.set(v); saved.set(false); }} />
+          <Field label="可执行文件" value={acpCommand()} onChange={v => { acpCommand.set(v); saved.set(false); }} />
+          <Field label="启动参数（JSON 数组）" value={acpArgs()} onChange={v => { acpArgs.set(v); saved.set(false); }} />
+        </View></If>
         <Field label="工作目录" value={workspace()} onChange={v => { workspace.set(v); saved.set(false); }} />
         <Action label="选择文件夹…" onPress={() => { void Personal.chooseWorkspace().then(path => { if (path) { workspace.set(path); saved.set(false); } }).catch(e => error.set(String(e))); }} />
-        <Text style={{ fontSize: 12, lineHeight: 19, color: c.muted }}>执行助手在这个目录处理任务，需要额外权限时会请你确认。</Text>
+        <Text style={{ fontSize: 12, lineHeight: 19, color: c.muted }}>工具权限由所选 CLI 控制。内核发来的一次性授权请求会在聊天中显示。</Text>
         <Action label={advanced() ? "收起模型与连接设置" : "模型与连接设置 ›"} onPress={() => advanced.set(!advanced())} />
         <If when={advanced()}><View style={{ gap: 14 }}>
+          <If when={isAcp()}><Field label="ACP 模型 ID" placeholder="留空使用 CLI 默认模型" value={acpModel()} onChange={v => { acpModel.set(v); saved.set(false); }} /></If>
           <If when={kernel() === "pi"}><Field label="Pi 程序路径" value={pi()} onChange={v => { pi.set(v); saved.set(false); }} /></If><If when={kernel() === "codex"}><Field label="Codex 程序路径" value={codex()} onChange={v => { codex.set(v); saved.set(false); }} /></If>
           <If when={kernel() === "pi"}><Field label="模型提供方" value={provider()} onChange={v => { provider.set(v); saved.set(false); }} placeholder="使用 Pi 默认配置" /><Field label="模型" value={model()} onChange={v => { model.set(v); saved.set(false); }} placeholder="使用 Pi 默认模型" /></If>
           <Text style={{ fontSize: 12, color: c.muted }}>使用本机登录信息。更换内核后，身份和事项继续保留。</Text>
