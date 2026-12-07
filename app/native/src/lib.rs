@@ -43,6 +43,7 @@ impl Personal {
                 .env("PATH", path)
                 .env("PERSONAL_EXTENSION", resources.join("extensions/coordinator.mjs"))
                 .env("PERSONAL_EXTERNAL", resources.join("engines/agent.py"))
+                .env("PERSONAL_RULES", resources.join("rules"))
                 .env("PERSONAL_WUU", resources.join("wuu/personal-wuu"))
                 .stdin(std::process::Stdio::null())
                 .stderr(log.try_clone().map_err(|e| e.to_string())?)

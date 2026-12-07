@@ -422,9 +422,9 @@ fn review(args: &Value, t: &Task) -> Result<Value, String> {
 }
 fn personal_rule(file: &str, request: &Value) -> Result<Value, String> {
     use std::process::{Command, Stdio};
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../wuu")
-        .join(file);
+    let rules = std::env::var_os("PERSONAL_RULES").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rules"));
+    let script = rules.join(file);
     let mut child = Command::new(std::env::var("PERSONAL_NODE").unwrap_or_else(|_| "node".into()))
         .arg(script)
         .stdin(Stdio::piped())
