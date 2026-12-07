@@ -58,7 +58,7 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
   async function save() {
     saving.set(true); error.set(""); saved.set(false);
     try {
-      const args: unknown = JSON.parse(acpArgs());
+      const args: unknown = kernel() === "custom" ? JSON.parse(acpArgs()) : p.value.acpArgs;
       if (!Array.isArray(args) || !args.every((arg: unknown) => typeof arg === "string")) throw new Error("参数需要填写 JSON 字符串数组");
       await p.save({ ...p.value, acpArgs: args, acpName: acpName(), acpCommand: acpCommand().trim(), acpModel: acpModel().trim(), name: name().trim() || p.value.name, duty: duty().trim(), kernel: kernel(), workspace: workspace(), piPath: pi(), codexPath: codex(), provider: provider(), model: model() }); saved.set(true); p.close(); }
     catch (e) { error.set(String(e)); } finally { saving.set(false); }

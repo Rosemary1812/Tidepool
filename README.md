@@ -58,10 +58,13 @@ Wuu 使用本机 Codex 登录，Pi 使用自己的 RPC、提供方配置与扩�
 ./scripts/personal avatar-test
 ./scripts/personal acp-test
 ./scripts/personal acp-test --ui
+./scripts/personal acp-test --ui --target macos
 python3 tests/agent_workspace.py --primary wuu --worker codex
 python3 tests/agent_handoff.py
 python3 tests/agent_chain.py
 ```
+
+这些预设提供 ACP 启动配置，不代表每个 CLI 的全部功能都已支持或经过真实账号验证。需要客户端文件或终端 API 的功能暂不支持。
 
 ACP 协议测试使用本地子进程替身。加 `--ui` 会用 NSH 操作自定义 ACP 设置和授权按钮。用已登录的 Devin、Claude 做桌面验收时，在独立的 `PERSONAL_HOME` 下启动后台，再用同一环境运行 `nsh test app/AcpLive.test.tsx --target macos`。
 

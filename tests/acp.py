@@ -81,10 +81,10 @@ def test():
             settings = rpc('snapshot')['settings']
             cfg = dict(settings, kernel='custom', acp_name='Test', acp_command=sys.executable,
                        acp_args=[str(Path(__file__).resolve()), 'fixture'], acp_model='test')
-            if sys.argv[1:] == ['--ui']:
+            if sys.argv[1:2] == ['--ui']:
                 rpc('settings', **{**cfg, 'kernel':'wuu', 'acp_name':''})
                 cli = os.environ.get('NSH_BIN', '/Users/lulingxi/Coding/ContactSheet/toolchain/nsh/target/debug/nsh')
-                subprocess.run([cli, 'test', 'app/Acp.test.tsx'], cwd=ROOT, env=env, check=True)
+                subprocess.run([cli, 'test', 'app/Acp.test.tsx', *sys.argv[2:]], cwd=ROOT, env=env, check=True)
                 assert rpc('snapshot')['settings']['acp_name'] == '协议测试'
                 return
             rpc('settings', **cfg)
