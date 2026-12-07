@@ -58,7 +58,7 @@ pub struct Memory {
     pub text: String,
     pub source: String,
 }
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Settings {
     pub kernel: String,
@@ -101,6 +101,7 @@ pub struct Agent {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Snapshot {
+    pub setup: String,
     pub agents: Vec<Agent>,
     pub main_agent_id: String,
     pub selected_agent_id: String,

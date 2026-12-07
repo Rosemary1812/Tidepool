@@ -1,0 +1,108 @@
+"""Exercise the no-prompt connection helper against disposable local CLIs."""
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HELPER = Path(__file__).resolve().parents[1] / 'engines/connection.py'
+
+
+def fixture():
+    mode = os.environ['FIXTURE_MODE']
+    Path(os.environ['FIXTURE_PID']).write_text(str(os.getpid()))
+    assert not os.environ.get('PERSONAL_ENGINE_TOKEN')
+    if mode == 'timeout':
+        signal.pause()
+    if mode == 'claude':
+        assert sys.argv[1:] == ['auth', 'status', '--json']
+        print(json.dumps({'loggedIn': True}, indent=2))
+        return
+    for line in sys.stdin:
+        msg = json.loads(line)
+        method = msg.get('method') or msg.get('type')
+        if method == 'initialize':
+            result = {'protocolVersion': 1, 'authMethods': []}
+        elif method == 'initialized':
+            continue
+        elif method == 'account/read':
+            result = {'requiresOpenaiAuth': True, 'account': None if mode == 'no-login' else {'type': 'apiKey'}}
+        elif method == 'get_state':
+            assert '--no-session' in sys.argv
+            print(json.dumps({'id':msg['id'], 'type':'response', 'success':True, 'data':{'model':{'id':'local'}}}), flush=True)
+            continue
+        elif method == 'get_available_models':
+            print(json.dumps({'id':msg['id'], 'type':'response', 'success':True, 'data':{'models':[{'id':'local'}]}}), flush=True)
+            continue
+        elif method == 'session/new':
+            assert msg['params'] == {'cwd': os.getcwd(), 'mcpServers': []}
+            assert sys.argv[1:] == ['--arg with space']
+            result = {'sessionId': 'check', 'models': {'currentModelId': 'local'}}
+        elif method == 'session/set_model':
+            assert msg['params'] == {'sessionId': 'check', 'modelId': 'local'}
+            result = {}
+        else:
+            raise AssertionError('Unexpected request ' + str(method))
+        print(json.dumps({'id':msg['id'], 'result':result}), flush=True)
+
+
+class ConnectionTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.pid = self.root / 'pid'
+        self.cli = self.root / 'agent'
+        self.cli.write_text('#!' + sys.executable + '\n' + Path(__file__).read_text())
+        self.cli.chmod(0o700)
+        self.settings = dict(kernel='', pi_path=str(self.cli), codex_path=str(self.cli),
+                             acp_command=str(self.cli), acp_args=['--arg with space'],
+                             acp_model='local', provider='', model='')
+
+    def check(self, kernel, mode='', action='probe'):
+        env = dict(os.environ, PATH=str(self.root), FIXTURE_PID=str(self.pid),
+                   FIXTURE_MODE=mode or kernel, PERSONAL_CLAUDE=str(self.cli),
+                   PERSONAL_ENGINE_TOKEN='daemon-only-test-token')
+        return subprocess.run([sys.executable, str(HELPER), action], cwd=self.root, env=env,
+                              input=json.dumps(dict(self.settings, kernel=kernel)),
+                              capture_output=True, text=True, timeout=12)
+
+    def test_discovery_does_not_start_a_cli(self):
+        proc = self.check('', action='discover')
+        self.assertEqual(json.loads(proc.stdout), ['codex', 'claude', 'pi'])
+        self.assertFalse(self.pid.exists())
+
+    def test_supported_handshakes(self):
+        for kernel in ('codex', 'claude', 'pi', 'custom'):
+            with self.subTest(kernel=kernel):
+                proc = self.check(kernel)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(json.loads(proc.stdout), True)
+
+    def test_login_required(self):
+        proc = self.check('codex', 'no-login')
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('codex login', proc.stderr)
+
+    def test_missing_executable(self):
+        self.settings['codex_path'] = str(self.root / 'missing')
+        proc = self.check('codex')
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('找不到', proc.stderr)
+
+    def test_timeout_cleans_up(self):
+        proc = self.check('custom', 'timeout')
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn('超时', proc.stderr)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(self.pid.read_text()), 0)
+
+
+if __name__ == '__main__':
+    if os.environ.get('FIXTURE_MODE'):
+        fixture()
+    else:
+        unittest.main()

@@ -8,7 +8,7 @@ import tempfile
 import runpy
 import shlex
 
-from agent_workspace import DAEMON, ROOT, until
+from agent_workspace import DAEMON, ROOT, connect_assistant, until
 
 
 def fixture():
@@ -26,6 +26,9 @@ def fixture():
                 assert params['sessionId'] == 'fixture-session'
                 send(method='session/update', params={'sessionId': 'fixture-session', 'update': {
                     'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'HISTORY_REPLAY'}}})
+            if not params['mcpServers']:
+                send(id=rpc['id'], result={'sessionId':'probe', 'models':{'availableModels':[{'modelId':'test','name':'Test'}], 'currentModelId':'test'}})
+                continue
             bridge, = params['mcpServers']
             req = json.dumps({'jsonrpc':'2.0','id':0,'method':'tools/call','params':{'name':'agent_list','arguments':{}}})
             out = subprocess.check_output([bridge['command'], *bridge['args']], input=req+'\n', text=True)
@@ -78,16 +81,16 @@ def test():
         env['PATH'] = tmp + os.pathsep + env['PATH']
         proc = start()
         try:
-            settings = rpc('snapshot')['settings']
+            settings = {**rpc('snapshot')['settings'], 'name':'小满'}
             cfg = dict(settings, kernel='custom', acp_name='Test', acp_command=sys.executable,
                        acp_args=[str(Path(__file__).resolve()), 'fixture'], acp_model='test')
+            connect_assistant(rpc, cfg, '小满')
             if sys.argv[1:2] == ['--ui']:
-                rpc('settings', **{**cfg, 'kernel':'wuu', 'acp_name':''})
+                rpc('settings', **{**cfg, 'kernel':'codex', 'acp_name':''})
                 cli = os.environ.get('NSH_BIN', '/Users/lulingxi/Coding/ContactSheet/toolchain/nsh/target/debug/nsh')
                 subprocess.run([cli, 'test', 'app/Acp.test.tsx', *sys.argv[2:]], cwd=ROOT, env=env, check=True)
                 assert rpc('snapshot')['settings']['acp_name'] == '协议测试'
                 return
-            rpc('settings', **cfg)
             for index, decision in enumerate(['decline','accept']):
                 rpc('chat', id=str(index), text='permission check')
                 def permission():

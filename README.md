@@ -1,16 +1,16 @@
 # Tidepool
 
-独立的 macOS Agent 工作空间。首次打开直接与小满聊天。你可以说“建一个叫阿青的设计 Agent，让它列出检查相册动效的三项工作”，也可以从侧栏打开阿青，直接补充要求。点击顶部名字编辑身份；点击海洋吉祥物查看事项、报告和设置。在助手设置里为当前 Agent 选择 Wuu、Codex、Claude 或 Pi 内核。
+独立的 macOS Agent 工作空间。首次打开时，选择并连接本机的 Agent 程序，给第一个助手起名，再开始对话。你可以说“建一个叫阿青的设计 Agent，让它列出检查相册动效的三项工作”，也可以从侧栏打开阿青，直接补充要求。点击顶部名字编辑身份；点击海洋吉祥物查看事项、报告和设置。原来使用 Wuu 的助手会保留名字、对话、记忆和事项。打开该助手并连接你选择的替代内核后，即可继续。
 
 ## 从源码运行
 
-本分支使用 Wuu 提取代码、本地 Rust 后台和 NSH 客户端。开发启动会构建自研内核和后台，再打开原生窗口。
+开发启动会构建 Rust 后台，再打开 NSH 原生客户端。
 
 ```sh
 ./scripts/personal run
 ```
 
-需要 Go、Rust、Node、Python 3 与 NSH 开发工具。NSH 源码检出到 `toolchain/nsh`，版本为 `4a114852947a3ed486ad90b9d2dd22a0487a15f7`。本机脚本默认使用 ContactSheet 安装的工具链，其他环境通过 `NSH_BIN`、`PERSONAL_CARGO_HOME` 和 `PERSONAL_RUSTUP_HOME` 指定路径。Wuu 自研内核运行自己的工具循环，并借用本机 Codex 登录访问模型。外部内核需要对应 CLI 及有效登录。
+需要 Rust、Node、Python 3 与 NSH 开发工具。NSH 源码检出到 `toolchain/nsh`，版本为 `4a114852947a3ed486ad90b9d2dd22a0487a15f7`。本机脚本默认使用 ContactSheet 安装的工具链，其他环境通过 `NSH_BIN`、`PERSONAL_CARGO_HOME` 和 `PERSONAL_RUSTUP_HOME` 指定路径。请安装想要连接的本地 CLI，并按该 CLI 的说明完成登录或模型配置。
 
 开发数据默认保存在当前工作树的 `.local/workspace-data`，可用 `PERSONAL_HOME` 覆盖。不同数据目录可以分别运行。切换聊天保留独立草稿；切换内核保留 Agent 身份和事项，原生引擎会话按内核绑定。关闭客户端窗口后后台继续工作。停止任务、退出空闲后台可通过同一数据目录运行：
 
@@ -21,7 +21,7 @@
 
 ## 内核与登录
 
-Wuu 使用本机 Codex 登录，Pi 使用自己的 RPC、提供方配置与扩展。Claude Code 使用 stream-json 和 MCP，Codex 使用 app-server 和动态工具。先在终端确认对应 CLI 能完成一次对话。
+Pi 使用自己的 RPC、提供方配置与扩展。Claude Code 使用 stream-json 和 MCP，Codex 使用 app-server 和动态工具。先在终端确认对应 CLI 能完成一次对话。
 
 以下命令使用 ACP v1 的标准输入输出。Tidepool 将当前工作目录及委派工具的 MCP 服务传入会话。每个命令均可用自定义 ACP 配置覆盖，参数字段填写 JSON 字符串数组，例如 `["--acp"]`。自定义程序以当前用户身份运行。使用可信的本地程序。
 
@@ -55,21 +55,26 @@ Wuu 使用本机 Codex 登录，Pi 使用自己的 RPC、提供方配置与扩�
 ```sh
 ./scripts/personal check
 ./scripts/personal test
+cargo build -p personal
+node --test rules/tests/records-review.mjs
+python3 tests/connection.py
+python3 tests/local_setup.py
+python3 tests/onboarding_ui.py
 ./scripts/personal avatar-test
 ./scripts/personal acp-test
 ./scripts/personal acp-test --ui
 ./scripts/personal acp-test --ui --target macos
-python3 tests/agent_workspace.py --primary wuu --worker codex
+python3 tests/agent_workspace.py --primary claude --worker codex
 python3 tests/agent_handoff.py
 python3 tests/agent_chain.py
 ```
 
 这些预设提供 ACP 启动配置，不代表每个 CLI 的全部功能都已支持或经过真实账号验证。需要客户端文件或终端 API 的功能暂不支持。
 
-ACP 协议测试使用本地子进程替身。加 `--ui` 会用 NSH 操作自定义 ACP 设置和授权按钮。用已登录的 Devin、Claude 做桌面验收时，在独立的 `PERSONAL_HOME` 下启动后台，再用同一环境运行 `nsh test app/AcpLive.test.tsx --target macos`。
+首次设置测试使用临时数据库和本地 ACP 测试程序，覆盖连接、起名、查看旧聊天和迁移后的恢复。ACP 协议测试使用本地子进程替身。加 `--ui` 会用 NSH 操作自定义 ACP 设置和授权按钮。用已登录的 Devin、Claude 做桌面验收时，在独立的 `PERSONAL_HOME` 下启动后台，再用同一环境运行 `nsh test app/AcpLive.test.tsx --target macos`。
 
-真实引擎测试使用临时工作目录并消耗模型额度。委派测试核查执行者写出的文件、审阅结果、身份与重启后的事项。内核交接测试在执行者工作时切换委托方内核，核对投递次数。测试前运行一次开发启动，或分别构建 Wuu 和 Rust 后台。
+真实引擎测试使用临时工作目录并消耗模型额度。委派测试核查执行者写出的文件、审阅结果、身份与重启后的事项。内核交接测试在执行者工作时切换委托方内核，核对投递次数。测试前运行一次开发启动，或运行 `cargo build -p personal` 构建后台。
 
 早期 Pi 主助手预览的记录仍在 docs 中；当前分支使用新的工作空间数据结构。开发验收以本分支的代码和实测记录为准。
 
-[P0 至 P3 验收记录](docs/p3-acceptance.md) · [Wuu 提取范围和来源](wuu/README.md)
+[P0 至 P3 验收记录](docs/p3-acceptance.md) · [记忆与验收规则的来源](rules/README.md)

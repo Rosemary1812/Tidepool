@@ -45,9 +45,6 @@ fn start(app: &App, member: &Member, token: &str) -> Result<Process, String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let command = match settings.kernel.as_str() {
         "pi" => PathBuf::from(&settings.pi_path),
-        "wuu" => std::env::var_os("PERSONAL_WUU")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| repo().join("wuu/bin/personal-wuu")),
         k if model::kernel(k).is_ok() => std::env::var_os("PERSONAL_EXTERNAL")
             .map(PathBuf::from)
             .unwrap_or_else(|| repo().join("engines/agent.py")),

@@ -43,8 +43,23 @@ impl Member {
             approvals: vec![],
         }
     }
+    pub fn setup(&self) -> &'static str {
+        if !self.settings.kernel.is_empty() {
+            "ready"
+        } else if self.settings.name.is_empty() {
+            "new"
+        } else {
+            "migration"
+        }
+    }
+    fn require_connection(&self) -> Result<(), String> {
+        if self.setup() != "ready" {
+            return Err("请先为这个助手连接本地 Agent".into());
+        }
+        Ok(())
+    }
     pub fn writes_project(&self) -> bool {
-        !matches!(self.settings.kernel.as_str(), "pi" | "wuu")
+        !matches!(self.settings.kernel.as_str(), "" | "pi")
     }
     fn link(&mut self, text: String, agent: &str, task: &str) {
         self.messages.push(Message {
@@ -109,9 +124,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(root: &std::path::Path) -> Self {
         let main = Member::new(Settings {
-            name: "小满".into(),
             duty: "协助用户安排和跟进工作".into(),
-            kernel: "wuu".into(),
             workspace: root.join("workspace").to_string_lossy().into_owned(),
             pi_path: std::env::var("PERSONAL_PI").unwrap_or_else(|_| "pi".into()),
             codex_path: std::env::var("PERSONAL_CODEX").unwrap_or_else(|_| "codex".into()),
@@ -155,6 +168,7 @@ impl Workspace {
     pub fn view(&self, aid: &str) -> Result<Snapshot, String> {
         let a = self.member(aid)?;
         Ok(Snapshot {
+            setup: a.setup().into(),
             sequence: self.sequence,
             main_agent_id: self.main.clone(),
             selected_agent_id: aid.into(),
@@ -176,6 +190,7 @@ impl Workspace {
         })
     }
     pub fn create(&mut self, caller: &str, args: &Value) -> Result<Value, String> {
+        self.member(caller)?.require_connection()?;
         let name = required(args, "name")?;
         let duty = required(args, "duty")?;
         if self.members.values().any(|a| a.settings.name == name) {
@@ -210,6 +225,7 @@ impl Workspace {
         task_id: String,
     ) -> Result<(), String> {
         let member = self.member(aid)?;
+        member.require_connection()?;
         if member.messages.iter().any(|m| m.id == mid) {
             return Ok(());
         }
@@ -312,6 +328,7 @@ impl Workspace {
         resume: bool,
         user: bool,
     ) -> Result<Value, String> {
+        self.member(from)?.require_connection()?;
         let goal = required(args, "goal")?;
         let (mut task, to) = if resume {
             let t = self
@@ -352,6 +369,7 @@ impl Workspace {
                 to,
             )
         };
+        self.member(&to)?.require_connection()?;
         let mut predecessor = Some(&task);
         while let Some(p) = predecessor {
             if p.requester_id == to {
@@ -512,6 +530,10 @@ impl Workspace {
     pub fn recover(&mut self) {
         let ids: Vec<_> = self.members.keys().cloned().collect();
         for aid in ids {
+            let member = self.members.get_mut(&aid).unwrap();
+            if member.settings.kernel == "wuu" {
+                member.settings.kernel.clear();
+            }
             let inflight: Vec<_> = self.members[&aid]
                 .queue
                 .iter()
@@ -537,9 +559,9 @@ impl Workspace {
 }
 pub fn kernel(value: &str) -> Result<&str, String> {
     match value {
-        "wuu" | "pi" | "codex" | "claude" | "devin" | "cursor" | "opencode" | "gemini"
-        | "copilot" | "kimi" | "qwen" | "dsh" | "grok" | "goose" | "antigravity"
-        | "kiro" | "amp" | "qoder" | "custom" => Ok(value),
+        "pi" | "codex" | "claude" | "devin" | "cursor" | "opencode" | "gemini" | "copilot"
+        | "kimi" | "qwen" | "dsh" | "grok" | "goose" | "antigravity" | "kiro" | "amp" | "qoder"
+        | "custom" => Ok(value),
         _ => Err("不支持的内核".into()),
     }
 }
@@ -547,6 +569,13 @@ pub fn kernel(value: &str) -> Result<&str, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn configured_workspace() -> Workspace {
+        let mut w = Workspace::new(std::path::Path::new("/tmp"));
+        let m = w.members.get_mut(&w.main).unwrap();
+        m.settings.name = "协调员".into();
+        m.settings.kernel = "pi".into();
+        w
+    }
     fn create(w: &mut Workspace, owner: &str, name: &str, kernel: &str) -> String {
         text(
             &w.create(
@@ -588,8 +617,55 @@ mod tests {
         q
     }
     #[test]
-    fn nested_reports_follow_direct_delegation_and_wait_for_children() {
+    fn blank_workspace_waits_for_a_named_connection() {
         let mut w = Workspace::new(std::path::Path::new("/tmp"));
+        let main = w.main.clone();
+        let s = w.view(&main).unwrap();
+        assert_eq!(s.setup, "new");
+        assert_eq!(s.settings.name, "");
+        assert_eq!(s.settings.kernel, "");
+        assert!(
+            w.chat(&main, id(), "你好".into(), "".into(), "".into())
+                .is_err()
+        );
+        assert!(w.members[&main].queue.is_empty());
+    }
+
+    #[test]
+    fn old_workspace_waits_per_agent_and_preserves_queued_tasks_on_restart() {
+        let mut w = configured_workspace();
+        let owner = w.main.clone();
+        let worker = create(&mut w, &owner, "执行", "codex");
+        let other = create(&mut w, &owner, "审阅", "claude");
+        let task = assign(&mut w, &owner, &worker);
+        let queued_id = w.members[&worker].queue[0].id.clone();
+        let m = w.members.get_mut(&worker).unwrap();
+        m.settings.kernel = "wuu".into();
+        m.memories.push(Memory {
+            id: "pref".into(),
+            ..Default::default()
+        });
+        let session = m.session.clone();
+        w.members.get_mut(&owner).unwrap().settings.kernel = "wuu".into();
+        for _ in 0..2 {
+            w = serde_json::from_str(&serde_json::to_string(&w).unwrap()).unwrap();
+            w.recover();
+            assert_eq!(w.view(&owner).unwrap().setup, "migration");
+            assert_eq!(w.view(&other).unwrap().setup, "ready");
+            let s = w.view(&worker).unwrap();
+            assert_eq!(s.setup, "migration");
+            assert_eq!(s.settings.name, "执行");
+            assert_eq!(s.pi_session, session);
+            assert_eq!(s.memories[0].id, "pref");
+            assert_eq!(s.tasks[0].id, task);
+            assert_eq!(s.messages[0].id, queued_id);
+            assert_eq!(w.members[&worker].queue[0].status, "queued");
+        }
+    }
+
+    #[test]
+    fn nested_reports_follow_direct_delegation_and_wait_for_children() {
+        let mut w = configured_workspace();
         let main = w.main.clone();
         let design = create(&mut w, &main, "设计", "pi");
         let dev = create(&mut w, &design, "开发", "codex");
@@ -625,7 +701,7 @@ mod tests {
     }
     #[test]
     fn user_supplement_invalidates_old_run_and_stale_review() {
-        let mut w = Workspace::new(std::path::Path::new("/tmp"));
+        let mut w = configured_workspace();
         let main = w.main.clone();
         let dev = create(&mut w, &main, "执行", "pi");
         let task = assign(&mut w, &main, &dev);
@@ -655,7 +731,7 @@ mod tests {
     }
     #[test]
     fn crash_reserves_project_until_review_and_does_not_requeue_input() {
-        let mut w = Workspace::new(std::path::Path::new("/tmp"));
+        let mut w = configured_workspace();
         let main = w.main.clone();
         let dev = create(&mut w, &main, "开发", "codex");
         for a in w.members.values_mut() {
