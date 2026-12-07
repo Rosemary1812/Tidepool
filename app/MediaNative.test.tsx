@@ -1,0 +1,24 @@
+import { expect, open, test } from "nsh/test";
+test("native gallery and local playback", async () => {
+  const timeline = await open("./App.tsx", { platform: "macos", width: 1000, height: 820 });
+  await timeline.waitFor("媒体展示验收");
+  await timeline.screenshot(".local/media-timeline.png");
+  const app = await open("./MediaPreview.tsx", { platform: "macos", width: 800, height: 920 });
+  await app.waitFor("预览 sample.gif");
+  await app.screenshot(".local/media-gallery.png");
+  await app.press("预览 sample.gif");
+  await app.waitFor("关闭图库");
+  await app.screenshot(".local/media-zoom.png");
+  await app.press("下一张");
+  expect(app.shows("sample.png")).toBe(true);
+  await app.press("放大");
+  await app.press("缩小");
+  await app.press("关闭图库");
+  await app.press("播放视频");
+  await app.waitUntil(() => app.texts().some(t => /^0\.[1-9] 秒$/.test(t)));
+  await app.press("播放音频");
+  await app.waitFor("暂停音频");
+  await app.waitFor("播放音频");
+  expect(app.shows("音频无法播放，请尝试打开文件")).toBe(false);
+  expect(app.shows("视频无法播放，请尝试打开文件")).toBe(false);
+}, 60000);
