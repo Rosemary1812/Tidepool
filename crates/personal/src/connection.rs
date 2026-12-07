@@ -9,9 +9,13 @@ use std::{
 fn run(action: &str, settings: &Settings) -> Result<Value, String> {
     let adapter = std::env::var_os("PERSONAL_EXTERNAL")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engines/agent.py"));
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../engines/agent.py")
+        });
     let mut command = Command::new("python3");
-    command.arg(adapter.with_file_name("connection.py")).arg(action);
+    command
+        .arg(adapter.with_file_name("connection.py"))
+        .arg(action);
     if action == "probe" {
         command.current_dir(&settings.workspace);
         let profile = personal::data_dir().join("pi-profile");

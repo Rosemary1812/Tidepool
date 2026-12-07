@@ -60,15 +60,17 @@ def test_setup():
             rejected(rpc, 'settings', **{**cfg, 'name': '提前命名'})
             rejected(rpc, 'connect_agent', **{**cfg, 'acp_command': str(home / 'missing')})
             marker = home / 'slow-probe-started'
-            script = f'import time; from pathlib import Path; Path({str(marker)!r}).touch(); time.sleep(2)'
-            slow = {**cfg, 'acp_args': ['-c', script]}
+            script = (f'import time, os, sys; from pathlib import Path; Path({str(marker)!r}).touch(); '
+                      'time.sleep(2); os.execv(sys.executable, [sys.executable, *sys.argv[1:]])')
+            slow = {**cfg, 'acp_args': ['-c', script, *cfg['acp_args']]}
             with ThreadPoolExecutor(max_workers=1) as pool:
                 stalled = pool.submit(rejected, rpc, 'connect_agent', **slow)
                 until(marker.exists, 'probe started', 5)
                 assert rpc('snapshot')['setup'] == 'new'
+                proof = rpc('connect_agent', **cfg)
                 assert not stalled.done(), 'the probe blocked other RPCs'
                 stalled.result(timeout=6)
-            proof = rpc('connect_agent', **cfg)
+            rejected(rpc, 'connect_agent', **{**cfg, 'acp_command': str(home / 'missing')})
             assert rpc('snapshot')['setup'] == 'new'
             complete = {**cfg, 'name': '小满', 'connection': proof}
             rejected(rpc, 'complete_setup', **{**complete, 'acp_args': []})

@@ -43,6 +43,11 @@ struct Database {
     conn: Connection,
     state: Workspace,
 }
+#[derive(Default)]
+struct ConnectionCheck {
+    latest_attempt: String,
+    verified: Option<(String, Settings)>,
+}
 #[derive(Clone)]
 struct App {
     db: Arc<Mutex<Database>>,
@@ -50,7 +55,7 @@ struct App {
     address: String,
     tokens: Arc<Mutex<HashMap<String, String>>>,
     controls: Arc<Mutex<HashMap<String, mpsc::Sender<runtime::Control>>>>,
-    connections: Arc<Mutex<HashMap<String, (String, Settings)>>>,
+    connections: Arc<Mutex<HashMap<String, ConnectionCheck>>>,
 }
 impl App {
     fn edit<T>(&self, f: impl FnOnce(&mut Workspace) -> Result<T, String>) -> Result<T, String> {
@@ -150,9 +155,6 @@ impl App {
             "connect_agent" => {
                 let mut settings: Settings =
                     serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
-                if snapshot()?.setup == "ready" {
-                    return Err("这个助手已经完成连接".into());
-                }
                 model::kernel(&settings.kernel)?;
                 settings.validate_acp()?;
                 if !PathBuf::from(&settings.workspace).is_dir() {
@@ -160,12 +162,21 @@ impl App {
                 }
                 // Naming follows the connection check and does not affect the engine configuration.
                 settings.name.clear();
-                connection::probe(&settings)?;
                 let proof = id();
-                self.connections
-                    .lock()
-                    .unwrap()
-                    .insert(aid.clone(), (proof.clone(), settings));
+                {
+                    let mut connections = self.connections.lock().unwrap();
+                    if self.db.lock().unwrap().state.member(&aid)?.setup() == "ready" {
+                        return Err("这个助手已经完成连接".into());
+                    }
+                    connections.entry(aid.clone()).or_default().latest_attempt = proof.clone();
+                }
+                connection::probe(&settings)?;
+                let mut connections = self.connections.lock().unwrap();
+                let check = connections
+                    .get_mut(&aid)
+                    .filter(|check| check.latest_attempt == proof)
+                    .ok_or("已选择其他连接")?;
+                check.verified = Some((proof.clone(), settings));
                 Ok(json!(proof))
             }
             "settings" | "complete_setup" => {
@@ -179,7 +190,10 @@ impl App {
                 let completing = method == "complete_setup";
                 if completing {
                     let connections = self.connections.lock().unwrap();
-                    let (proof, probed) = connections.get(&aid).ok_or("请重新连接本地 Agent")?;
+                    let (proof, probed) = connections
+                        .get(&aid)
+                        .and_then(|check| check.verified.as_ref())
+                        .ok_or("请重新连接本地 Agent")?;
                     let mut proposed = settings.clone();
                     proposed.name.clear();
                     if Some(proof.as_str()) != args["connection"].as_str() || &proposed != probed {
