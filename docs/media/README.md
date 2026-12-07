@@ -53,6 +53,14 @@ On 2026-12-07, real Wuu, Codex and Claude turns each invoked `present_files`, pe
 
 The final native type check and macOS app bundle build passed. Two macOS tests passed for data parsing and gallery opening/zoom/switch/dismissal; another passed against the real daemon for timeline loading, H.264 progress and WAV playback/end events. Direct desktop inspection confirmed the actual cards and animated GIF gallery; it found and verified a fix for gallery placement and control spacing. nsh's screenshot export returned blank images, so those files are not included as evidence. The desktop screenshots in the development chat show the actual rendering. No claim is made about all codecs, other OS versions or physical speaker output.
 
+## Media layout review (2026-12-07)
+
+A nonsensitive sample was generated in the installed Devin Cloud client: PNG, two-frame GIF and a 107-byte text file. The observed conversation embedded the two images and showed the text file as a compact name/size row with preview/download actions. This informed the hierarchy here; no branding or code was copied. The later detailed screenshot/interaction pass was interrupted by the Mac lock screen.
+
+The previous Tidepool layout gave each file a tall card and used fixed-width image frames. Media now fits the available width (up to 560 points), uses two image columns when space permits and one in narrow containers, preserves the whole image within its frame, and gives ordinary files a compact row. Names truncate with a full-name tooltip; type and size have secondary emphasis. GIFs have a badge. Loading and failed images have explicit states; a failed thumbnail cannot open an empty gallery. The gallery displays position/zoom and keeps controls inside the window.
+
+`nsh test app/MediaLayout.test.tsx --target macos` passed two cases using real retained media: 360-point light/dark windows, missing-image errors, disabled failed thumbnails, gallery errors/dismissal, and resizing to 900 points. The native video/audio and gallery test also passed after the layout change, and `scripts/personal check` passed. These are interaction/style-value checks, not pixel-perfect visual proof. The new `MediaLayoutPreview.tsx` includes a long Chinese filename and missing image for a repeatable desktop review. Final direct inspection of the revised layout, including aspect ratios and tooltip clipping, is pending manual unlock; no after screenshot is claimed yet.
+
 ## Scope
 
 This change targets the main branch's Pi/Wuu/Codex/Claude integrations. ACP presets are in separate PR #4 and have not been validated here. No pipi code was copied; its presentation behavior was used as a reference. Stored files currently follow the workspace lifetime; automatic attachment garbage collection is not included.
