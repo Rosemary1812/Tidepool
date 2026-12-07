@@ -1,5 +1,5 @@
 import { mount, signal, Text, View, WebView } from "nsh";
-import { genuiPage, parseSubmission } from "./genui-page";
+import { genuiPage, parsePageEvent } from "./genui-page";
 
 const attack = `<h1>GenUI isolation check</h1><script>
 (async()=>{
@@ -20,8 +20,9 @@ function App() {
   const result = signal("waiting");
   return <View style={{ flex: 1, padding: 20, gap: 12 }}>
     <WebView html={genuiPage(attack, {}, "audit-secret")} incognito style={{ height: 240 }} onMessage={e => {
-      const value = parseSubmission(e.data, "audit-secret");
-      if (value) result.set(JSON.stringify(value.data));
+      const value = parsePageEvent(e.data, "audit-secret");
+      if (value?.kind === "submission") result.set(JSON.stringify(value.value.data));
+      else if (value?.kind === "error") result.set(value.message);
     }} onError={e => result.set(e.message)} />
     <Text testID="audit-result">{result()}</Text>
   </View>;
