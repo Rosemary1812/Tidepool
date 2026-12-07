@@ -546,6 +546,16 @@ pub fn kernel(value: &str) -> Result<&str, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sidebar_preview_skips_empty_streams_and_bounds_unicode() {
+        let mut member = Member::new(Settings::default());
+        assert_eq!(member.summary().last_message, "");
+        member.messages.push(Message { text: "最近\n 回复\t内容".into(), ..Default::default() });
+        member.messages.push(Message { text: "  ".into(), status: "streaming".into(), ..Default::default() });
+        assert_eq!(member.summary().last_message, "最近 回复 内容");
+        member.messages.push(Message { text: "海".repeat(200), ..Default::default() });
+        assert_eq!(member.summary().last_message, "海".repeat(180));
+    }
     fn create(w: &mut Workspace, owner: &str, name: &str, kernel: &str) -> String {
         text(
             &w.create(
