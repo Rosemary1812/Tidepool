@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { genuiPage, parseSubmission } from '../app/genui-page.ts';
+assert.equal(parseSubmission('{"token":"other","action":"save","data":{}}', 'secret'), null);
+assert.equal(parseSubmission('{"token":"secret","action":"../shell","data":{}}', 'secret'), null);
+assert.equal(parseSubmission('{', 'secret'), null);
+assert.equal(parseSubmission('x'.repeat(32769), 'secret'), null);
+assert.deepEqual(parseSubmission('{"token":"secret","action":"save","data":{"n":2}}', 'secret'), {action:'save',data:{n:2}});
+const html = genuiPage('</script><script>parent.attack()</script>', {text:'</script>'}, 'secret');
+assert.equal((html.match(/<script>/g) ?? []).length, 1);
+assert.ok(html.includes('sandbox="allow-scripts"'));
+assert.ok(!html.includes('allow-same-origin'));
+assert.ok(html.includes("connect-src 'none'"));
+console.log('GenUI envelope and HTML embedding checks passed');
