@@ -6,8 +6,9 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await app.waitFor("id:reply-assistant-17");
     await app.clear("id:composer");
     await app.type("id:composer", "主聊天草稿");
-    await app.press("id:reply-assistant-17");
-    await app.waitFor("引用回复");
+    await app.waitFor("先看第二项。");
+    await app.press("id:quote-quoted-followup");
+    await app.waitFor("id:reply-panel");
     await app.clear("id:reply-input");
     await app.type("id:reply-input", "独立引用草稿");
     await app.compose("id:reply-input", "中文候选");
