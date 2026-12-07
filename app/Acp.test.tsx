@@ -11,7 +11,7 @@ test("select a custom ACP engine, chat, then deny and allow one tool call", asyn
   await app.type("启动参数（JSON 数组）", "[1]");
   await app.press("保存");
   await app.waitFor("Error: 参数需要填写 JSON 字符串数组");
-  await app.press("wuu");
+  await app.press("Codex");
   await app.press("保存");
   await app.waitFor("已保存");
   await app.press("关闭事项面板");

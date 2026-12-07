@@ -44,7 +44,6 @@ impl Personal {
                 .env("PERSONAL_EXTENSION", resources.join("extensions/coordinator.mjs"))
                 .env("PERSONAL_EXTERNAL", resources.join("engines/agent.py"))
                 .env("PERSONAL_RULES", resources.join("rules"))
-                .env("PERSONAL_WUU", resources.join("wuu/personal-wuu"))
                 .stdin(std::process::Stdio::null())
                 .stderr(log.try_clone().map_err(|e| e.to_string())?)
                 .stdout(log)
@@ -59,6 +58,28 @@ impl Personal {
         })
         .await
         .map_err(|e| e.to_string())?
+    }
+    /// List local engines available for the selected assistant.
+    pub async fn discover_agents(agent_id: String) -> Result<Vec<String>, String> {
+        blocking(move || {
+            serde_json::from_value(request("discover_agents", json!({"agentId":agent_id}))?)
+                .map_err(|e| e.to_string())
+        }).await.map_err(|e| e.to_string())?
+    }
+    /// Verify the selected local engine before naming or migrating the assistant.
+    pub async fn connect_agent(agent_id: String, settings: Settings) -> Result<String, String> {
+        blocking(move || {
+            let mut args = json!(settings);
+            args["agentId"] = json!(agent_id);
+            serde_json::from_value(request("connect_agent", args)?).map_err(|e| e.to_string())
+        }).await.map_err(|e| e.to_string())?
+    }
+    /// Finish setup using the connection verified for this assistant.
+    pub async fn complete_setup(agent_id: String, settings: Settings, connection: String) -> Result<(), String> {
+        let mut args = json!(settings);
+        args["agentId"] = json!(agent_id);
+        args["connection"] = json!(connection);
+        call("complete_setup", args).await
     }
     /// Create a stable id before submitting input.
     pub fn new_id() -> String {
