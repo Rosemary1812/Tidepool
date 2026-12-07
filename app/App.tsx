@@ -1,4 +1,4 @@
-import { mount, cleanup, colorScheme, signal, effect, keymap, computed, List, Scroll, Text, View, type InputRef, type ListRef, type ViewStyle } from "nsh";
+import { mount, cleanup, colorScheme, createAnimatedValue, Easing, reduceMotion, signal, effect, keymap, computed, List, Scroll, Text, View, type InputRef, type ListRef, type ViewStyle } from "nsh";
 import { Button, Dialog, Input, TextView, Tooltip } from "nsh/base";
 import { currentWindow, Tray } from "nsh/desktop";
 import { Personal } from "personal/native";
@@ -33,7 +33,7 @@ function Action(p: { label: string; onPress: () => void; primary?: boolean; disa
     tooltip={<Tooltip style={{ padding: 7, borderRadius: 7, backgroundColor: c.text }}><Text style={{ fontSize: 12, color: c.paper }}>{p.label}</Text></Tooltip>}
     hoverStyle={{ backgroundColor: p.primary ? "#2956d6" : c.bubble }} focusVisibleStyle={{ borderColor: c.accent, borderWidth: 2 }}
     style={{ paddingHorizontal: p.icon ? 0 : 12, paddingVertical: p.icon ? 0 : 7, width: p.icon ? 32 : undefined, height: p.icon ? 32 : undefined, justifyContent: "center", alignItems: "center", borderRadius: 16, backgroundColor: p.primary ? c.accent : "transparent", opacity: p.disabled ? 0.35 : 1 }}>
-    <Text style={{ fontSize: p.icon === "↩" ? 15 : p.icon ? 20 : 13, color: p.primary ? "#ffffff" : c.muted }}>{p.icon ?? p.label}</Text>
+    <Text style={{ fontSize: p.icon ? 20 : 13, color: p.primary ? "#ffffff" : c.muted }}>{p.icon ?? p.label}</Text>
   </Button>;
 }
 function Field(p: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; focus?: boolean }) {
@@ -82,6 +82,9 @@ function App() {
   const viewport = signal({ width: 1000, height: 780 }), showAll = signal(false), composing = signal(false), avatarFocused = signal(false);
   const avatarActivity = computed(() => avatarState(state(), sending(), Boolean(connectionError())));
   let list: ListRef | undefined, replyList: ListRef | undefined, mainInput: InputRef | undefined, replyInput: InputRef | undefined;
+  // A virtualized row mounted later while browsing history should appear at rest.
+  const arrivals = new Set<string>();
+  let arrivalTime = 0;
   let mounted = true, polling = false;
   const window = currentWindow();
   window.set({ title: "Tidepool", titleBar: { style: "hidden", height: 42 } });
@@ -99,7 +102,21 @@ function App() {
         if (next.selectedAgentId !== state()?.selectedAgentId) {
           agentId.set(next.selectedAgentId); draft.set(Personal.draft(next.selectedAgentId));
         }
-        if (next.sequence !== state()?.sequence || next.selectedAgentId !== state()?.selectedAgentId) state.set(next); connectionError.set(""); } }
+        const previous = state();
+        if (next.sequence !== previous?.sequence || next.selectedAgentId !== previous?.selectedAgentId) {
+          arrivals.clear();
+          if (previous?.selectedAgentId === next.selectedAgentId && !reduceMotion()) {
+            arrivalTime = Date.now();
+            const existing = new Set(previous.messages.map(m => m.id));
+            for (const m of next.messages) {
+              if (!existing.has(m.id) && (!m.replyTo || m.replyTo === reply()?.id)) arrivals.add(m.id);
+            }
+          }
+          state.set(next);
+        }
+        connectionError.set("");
+      }
+    }
     catch (e) { if (mounted) connectionError.set(String(e)); } finally { polling = false; }
   }
   async function act(work: () => Promise<void>) { notice.set(""); try { await work(); await refresh(); } catch (e) { notice.set(String(e)); } }
@@ -131,7 +148,7 @@ function App() {
     return state()?.agents.find(a => a.id === id)?.name;
   }
   function closePanel() { panel.set("closed"); selected.set(""); mainInput?.focus(); }
-  function closeReply() { reply.set(null); mainInput?.focus(); }
+  function closeReply() { arrivals.clear(); reply.set(null); mainInput?.focus(); }
   function quote(m: Message) { const root = messages().find(item => item.id === m.replyTo) ?? m; panel.set("closed"); replyDraft.set(Personal.draft(root.id)); reply.set(root); }
   function edit(value: string, inReply = false) {
     const key = inReply ? reply()?.id : agentId();
@@ -147,8 +164,8 @@ function App() {
       await Personal.send(agentId(), Personal.newId(), value, inReply ? key : "");
       if (Personal.draft(key) === original) { Personal.saveDraft(key, ""); if (!inReply) draft.set(""); else if (reply()?.id === key) replyDraft.set(""); }
       await refresh();
-      if (inReply) { replyList?.scrollToEnd({ animated: true }); replyInput?.focus(); }
-      else { list?.scrollToEnd({ animated: true }); mainInput?.focus(); }
+      if (inReply) { replyList?.scrollToEnd({ animated: !reduceMotion() }); replyInput?.focus(); }
+      else { list?.scrollToEnd({ animated: !reduceMotion() }); mainInput?.focus(); }
     } catch (e) { notice.set(String(e)); } finally { sending.set(false); }
   }
   async function attach(inReply: boolean) {
@@ -165,8 +182,17 @@ function App() {
   function MessageRow(p: { message: () => Message; thread?: boolean }) {
     const user = () => p.message().role === "user";
     const count = () => messages().filter(m => m.replyTo === p.message().id).length;
+    const entering = arrivals.delete(p.message().id) && Date.now() - arrivalTime < 350;
+    const lift = entering ? createAnimatedValue(9) : undefined;
+    let started = false;
+    const pending = () => !["sent", "streaming"].includes(p.message().status);
     return <View style={{ width: "100%", maxWidth: width(), alignSelf: "center", paddingHorizontal: 20, paddingVertical: 7, alignItems: user() ? "flex-end" : "flex-start" }}>
-      <View style={{ maxWidth: "88%", paddingHorizontal: 16, paddingVertical: 9, borderRadius: 22, backgroundColor: user() ? c.accent : c.bubble }}>
+      <View onLayout={() => {
+        if (!lift || started) return;
+        started = true;
+        if (reduceMotion()) lift.set(0);
+        else lift.timing(0, { duration: 220, easing: Easing.out(Easing.cubic) });
+      }} style={{ transform: lift ? [{ translateY: lift }] : undefined, maxWidth: "88%", paddingHorizontal: 16, paddingVertical: 9, borderRadius: 22, backgroundColor: user() ? c.accent : c.bubble }}>
         <If when={p.message().text} else={<Text style={{ color: c.muted, fontSize: 15 }}>正在想…</Text>}>
           <If when={user()} else={<TextView markdown={p.message().text} options={{ streaming: p.message().status === "streaming" }} selectable styles={{ root: { color: c.text, fontSize: 16, lineHeight: 22 } }} />}>
             <View selectable><Text style={{ fontSize: 16, lineHeight: 22, color: "#ffffff" }}>{p.message().text}</Text></View>
@@ -177,10 +203,14 @@ function App() {
         <If when={p.message().relatedAgentId}><Action label={agentName(p.message().relatedAgentId) ?? "打开 Agent"} onPress={() => openAgent(p.message().relatedAgentId)} /></If>
         <If when={p.message().relatedTaskId}><Action label="查看事项" onPress={() => { selected.set(p.message().relatedTaskId); followup.set(Personal.draft(`task-${selected()}`)); panel.set("profile"); }} /></If>
       </View></If>
-      <View style={{ ...row, height: 22, gap: 2 }}>
-        <If when={!p.thread}><Action id={`reply-${p.message().id}`} label="引用回复" icon="↩" onPress={() => quote(p.message())} /><If when={count() > 0}><Action label={`${count()} 条回复`} onPress={() => quote(p.message())} /></If></If>
-        <If when={p.message().status !== "sent" && p.message().status !== "streaming"}><Text style={{ fontSize: 11, color: c.muted }}>{status(p.message().status)}</Text></If>
-      </View>
+      <If when={!p.thread || pending()}><View style={{ ...row, gap: 6, paddingHorizontal: 4 }}>
+        <If when={!p.thread}><Button testID={`reply-${p.message().id}`} accessibilityLabel={count() ? `${count()} 条回复` : "引用回复"} onPress={() => quote(p.message())}
+          style={{ minHeight: 26, minWidth: 40, paddingHorizontal: 8, justifyContent: "center", alignItems: "center", borderRadius: 10 }}
+          focusVisibleStyle={{ backgroundColor: c.bubble, borderWidth: 1, borderColor: c.accent }} hoverStyle={{ backgroundColor: c.bubble }}>
+          <Text style={{ fontSize: 12, color: count() ? (dark() ? "#91b2ff" : c.accent) : (dark() ? c.muted : "#706b73") }}>{count() ? `${count()} 条回复` : "回复"}</Text>
+        </Button></If>
+        <If when={pending()}><Text style={{ fontSize: 11, color: c.muted }}>{status(p.message().status)}</Text></If>
+      </View></If>
     </View>;
   }
   function Composer(p: { inReply?: boolean }) {
@@ -263,7 +293,7 @@ function App() {
       </View>
     </View></If>
     </View>
-    <If when={reply()}><Dialog testID="reply-panel" accessibilityLabel="引用回复面板" onOpen={() => replyInput?.focus()} onClose={() => mainInput?.focus()} onOpenChange={e => { if (!e.open) closeReply(); }} backdropStyle={{ backgroundColor: "transparent" }}
+    <If when={reply()}><Dialog animation={reduceMotion() ? "none" : "fade"} testID="reply-panel" accessibilityLabel="引用回复面板" onOpen={() => replyInput?.focus()} onClose={() => mainInput?.focus()} onOpenChange={e => { if (!e.open) closeReply(); }} backdropStyle={{ backgroundColor: dark() ? "#00000040" : "#17192318" }}
       style={{ position: "absolute", bottom: 8, left: Math.max(8, (viewport().width - width()) / 2), width: Math.min(width(), viewport().width - 16), maxHeight: Math.min(viewport().height * (viewport().width <= 720 ? 0.60 : 0.52), 480), borderRadius: 28, borderWidth: 1, borderColor: c.line, backgroundColor: c.paper, boxShadow: "0 12px 28px #00000025", paddingTop: 8 }}>
       <View style={{ ...row, paddingHorizontal: 18, justifyContent: "space-between" }}><Text style={{ fontSize: 12, color: c.muted }}>引用回复</Text><Action label="关闭引用回复" icon="×" onPress={closeReply} /></View>
       <View style={{ marginHorizontal: 22, marginBottom: 10, paddingLeft: 12, borderLeftWidth: 3, borderColor: c.accent }}><Text style={{ fontSize: 14, lineHeight: 20, color: c.muted, numberOfLines: 3 }}>{reply()?.text}</Text></View>
