@@ -44,3 +44,13 @@ Using nsh source `4a11485` on macOS:
 - The page and confirmation were visually inspected in the native client. Automated screenshot export was unreliable on this desktop setup, so no blank/thumbnail image is supplied as visual evidence.
 
 An earlier live round crossed the parallel foundation's tool-schema migration and therefore changed the native Codex thread. The final round above ran after that migration and explicitly verified an unchanged native thread ID. Pi, Claude, Wuu and other operating systems have not been exercised end-to-end for GenUI in this PR. Unsupported operating systems display the summary. Unconfirmed DOM edits are not persisted.
+
+## Host presentation follow-up
+
+The entry card keeps its title when expanded, uses theme-aware neutral surfaces, and shows a consumed status even when collapsed. The native confirmation explains that its displayed payload is frozen and offers a return-to-edit action. Updating only submission state leaves the current page open; replacing its revision closes the old page. Generated HTML keeps its own styling.
+
+`app/GenUIPreview.tsx` is a synthetic fixture for narrow layouts, long titles, both themes, script failure, consumed state and unsupported versions. `app/GenUIPreview.test.tsx` checks the submission-state transition and revision/fallback behavior in the native host.
+
+For reference, the existing logged-in ChatGPT conversation inspected during this follow-up exposed an image viewer for a generated website screenshot, with a separate host toolbar and close control. It was not an interactive GenUI example, so it does not establish ChatGPT's GenUI behavior. No new chat messages were sent and no private conversation content is included here.
+
+Follow-up automated checks passed: native light/dark state tests (2), real WKWebView isolation test (1, zero tripwire requests), daemon tests (3), JavaScript checks and full app bundle build. The first error-case expectation was corrected to the opaque iframe’s actual `Script error.` report. Final pixel-level review and clear before/after captures are pending: desktop capture first returned a tilted thumbnail, then CUA reported a locked Mac requiring manual unlock. These are not counted as successful screenshot evidence.
