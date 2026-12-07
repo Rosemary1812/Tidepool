@@ -1,4 +1,5 @@
 mod model;
+mod presentation;
 mod runtime;
 use fs2::FileExt;
 use model::{Input, Member, Workspace};
@@ -100,6 +101,7 @@ impl App {
                     | "task_stop"
                     | "memory_list"
                     | "memory_save"
+                    | "present_files"
             )
         {
             return Err("此操作只允许用户使用".into());
@@ -107,6 +109,7 @@ impl App {
         let snapshot = || self.db.lock().unwrap().state.view(&aid);
         match method {
             "snapshot" => Ok(json!(snapshot()?)),
+            "present_files" => self.present_files(&aid, args),
             "context" => {
                 let s = snapshot()?;
                 Ok(

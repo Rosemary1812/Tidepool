@@ -183,5 +183,38 @@
       ],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "present_files",
+    "description": "Display local images/GIFs, video, audio and downloadable files in the conversation. Copies files to persistent storage. Paths are absolute or relative to your workspace. Call this tool to show deliverables, rather than merely mentioning their paths.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "caption": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "additionalProperties": false
+    }
   }
 ]
