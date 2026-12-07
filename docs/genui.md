@@ -32,3 +32,15 @@ This is not a resource quota system: hostile or broken JavaScript can consume We
 The generic nsh WebView audit demonstrated that CSP alone still allowed constructing an `RTCPeerConnection`. Lockdown Mode disables this network path at the WebKit level, including fresh child-frame realms; the wrapper additionally refuses to load generated code if it can still construct a connection. It never changes the device-wide Lockdown setting. Systems without the required API fail closed. See [Apple’s per-WebView preference](https://developer.apple.com/documentation/webkit/wkwebpagepreferences/islockdownmodeenabled). Lockdown can restrict WebKit features such as downloadable fonts; the tool promises self-contained basic HTML interactions, not a full browser.
 
 Run `node --experimental-strip-types tests/genui-page.mjs`, `python3 tests/genui.py`, and `NSH_BIN=/path/to/nsh python3 tests/genui-webview.py` with the usual Rust build environment. The last test launches an actual macOS WebView and a reachable HTTP tripwire; any generated-page request fails the test.
+
+## Validation on 2026-12-07
+
+Using nsh source `4a11485` on macOS:
+
+- `scripts/personal check` and `nsh build app/App.tsx` passed. Rust tests: 3 passed; daemon GenUI tests: 3 passed; JavaScript envelope/embedding and fail-closed checks passed.
+- The real WKWebView test passed with a reachable local network tripwire receiving zero page requests. Parent-document access, origin storage, HTTP/file fetch and WebRTC were blocked. A subframe's direct native message with the known test token was rejected.
+- A real Codex Agent discovered `present_ui`, created a budget page and updated the same UI ID to revision 2. Desktop interactions changed quantity to 9 and produced a native confirmation. Further page changes did not replace the frozen candidate. Confirmation delivered quantity 9, and the same native Codex session replied `GENUI_REPLY quantity=9` under the original page.
+- Both daemon and client were restarted. The persisted HTML/state/revision/consumed-event record was identical. Reopening the real page showed quantity 9 and the submitted status; its original quoted reply remained visible.
+- The page and confirmation were visually inspected in the native client. Automated screenshot export was unreliable on this desktop setup, so no blank/thumbnail image is supplied as visual evidence.
+
+An earlier live round crossed the parallel foundation's tool-schema migration and therefore changed the native Codex thread. The final round above ran after that migration and explicitly verified an unchanged native thread ID. Pi, Claude, Wuu and other operating systems have not been exercised end-to-end for GenUI in this PR. Unsupported operating systems display the summary. Unconfirmed DOM edits are not persisted.
