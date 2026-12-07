@@ -1,13 +1,14 @@
-import { mount, cleanup, colorScheme, signal, effect, keymap, computed, List, Scroll, Text, View, type InputRef, type ListRef, type ViewStyle } from "nsh";
+import { Canvas, Path2D, mount, cleanup, colorScheme, signal, effect, keymap, computed, List, Scroll, Text, View, type InputRef, type ListRef, type ViewStyle } from "nsh";
 import { Button, Dialog, Input, TextView, Tooltip } from "nsh/base";
 import { currentWindow, Tray } from "nsh/desktop";
 import { Personal } from "personal/native";
 import avatar from "./assets/avatar.svg";
 import { mascotForAgent, type Mascot } from "./sea-mascots";
 import { Avatar } from "./Avatar";
-import { avatarState } from "./avatar-state";
+import { avatarState, type AvatarState } from "./avatar-state";
 
 type State = Awaited<ReturnType<typeof Personal.snapshot>>;
+type Agent = State["agents"][number];
 type Message = State["messages"][number];
 type Task = State["tasks"][number];
 type Settings = State["settings"];
@@ -15,6 +16,7 @@ type Panel = "closed" | "profile" | "identity" | "memory";
 const dark = () => colorScheme() === "dark";
 const c = {
   get paper() { return dark() ? "#19191c" : "#faf9f7"; },
+  get sidebar() { return dark() ? "#202023" : "#f3f3f3"; },
   get card() { return dark() ? "#242428" : "#ffffff"; },
   get text() { return dark() ? "#eeeeee" : "#262529"; },
   get muted() { return dark() ? "#a3a0aa" : "#89838b"; },
@@ -76,6 +78,8 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
     : <View testID="settings-panel" style={{ gap: 18 }}>{content}</View>;
 }
 function App() {
+  const mainAgentId = signal("");
+  const compact = signal(false), searchOpen = signal(false), searchQuery = signal("");
   const agentId = signal(""), rosterOpen = signal(false), roster = signal<State["agents"]>([]);
   const state = signal<State | null>(null), notice = signal(""), connectionError = signal(""), panel = signal<Panel>("closed"), selected = signal(""), memoryDraft = signal("");
   const draft = signal(""), reply = signal<Message | null>(null), replyDraft = signal(""), sending = signal(false), followup = signal("");
@@ -95,6 +99,7 @@ function App() {
     try { const requested = agentId();
       const next = await Personal.snapshot(requested);
       if (mounted && requested === agentId()) {
+        mainAgentId.set(next.mainAgentId);
         if (next.sequence !== state()?.sequence) roster.set([...next.agents].sort((a, b) => Number(b.id === next.mainAgentId) - Number(a.id === next.mainAgentId)));
         if (next.selectedAgentId !== state()?.selectedAgentId) {
           agentId.set(next.selectedAgentId); draft.set(Personal.draft(next.selectedAgentId));
@@ -106,12 +111,14 @@ function App() {
   void Personal.start().then(refresh).catch(e => notice.set(String(e)));
   const timer = setInterval(() => { void refresh(); }, 350); cleanup(() => clearInterval(timer));
   effect(() => {
-    if (composing() || (!reply() && panel() === "closed")) return;
+    if (composing() || (!searchOpen() && !reply() && panel() === "closed")) return;
     return keymap.bind("escape", () => {
-      if (reply()) closeReply();
+      if (searchOpen()) closeSearch();
+      else if (reply()) closeReply();
       else closePanel();
     }, { when: "always" });
   });
+  cleanup(keymap.bind("mod+k", () => { searchOpen.set(!searchOpen()); searchQuery.set(""); }, { when: "always" }));
   const width = () => viewport().width >= 1024 ? 768 : 640;
   const busy = () => ["running", "stopping"].includes(state()?.mainStatus ?? "");
   const messages = () => state()?.messages.filter(m => m.text || m.status === "streaming") ?? [];
@@ -119,13 +126,47 @@ function App() {
   const replies = () => messages().filter(m => m.replyTo === reply()?.id);
   const tasks = () => [...(state()?.tasks ?? [])].reverse();
   const task = () => tasks().find(t => t.id === selected());
-  const agentMascot = (id: string) => mascotForAgent(id, state()?.mainAgentId);
+  const agentMascot = (id: string) => mascotForAgent(id, mainAgentId());
   function openAgent(id: string) {
     if (sending()) return;
-    rosterOpen.set(false);
+    rosterOpen.set(false); searchOpen.set(false); searchQuery.set("");
     if (agentId() === id) return;
     agentId.set(id); state.set(null); draft.set(Personal.draft(id)); reply.set(null);
     panel.set("closed"); selected.set(""); notice.set(""); memoryDraft.set(""); void refresh();
+  }
+  function closeSearch() { searchOpen.set(false); searchQuery.set(""); mainInput?.focus(); }
+  function rosterState(a: Agent): AvatarState {
+    if (a.id === agentId()) return avatarActivity();
+    if (a.status === "running") return "working";
+    if (a.status === "approval") return "waiting";
+    if (a.status === "error" || a.status === "failed") return "failed";
+    if (a.status === "connecting" || a.status === "starting") return "queued";
+    if (a.status === "stopping") return "interrupted";
+    return "idle";
+  }
+  const preview = (a: Agent) => a.status !== "idle" ? (a.activity || status(a.status)) : (a.lastMessage || a.duty || status(a.status));
+  const searchResults = () => {
+    const query = searchQuery().trim().toLocaleLowerCase();
+    return roster().filter(a => [a.name, a.duty, a.activity, a.lastMessage].some(value => value.toLocaleLowerCase().includes(query)));
+  };
+  function SidebarIcon(p: { kind: "search" | "collapse"; label: string; onPress: () => void }) {
+    const path = new Path2D(p.kind === "search" ? "M16 10a6 6 0 1 1-12 0a6 6 0 0 1 12 0M14.5 14.5L20 20" : "M4 5h16v14H4ZM9 5v14");
+    return <Button accessibilityLabel={p.label} onPress={p.onPress} tooltip={<Tooltip><Text>{p.label}</Text></Tooltip>} hoverStyle={{ backgroundColor: c.bubble }} focusVisibleStyle={{ borderWidth: 2, borderColor: c.accent }} style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: p.kind === "search" ? c.card : "transparent" }}>
+      <Canvas style={{ width: 22, height: 22 }} draw={cx => { cx.strokeStyle = c.text; cx.lineWidth = 1.6; cx.stroke(path); }} />
+    </Button>;
+  }
+  function AgentEntry(p: { agent: () => Agent; pinned?: boolean; result?: boolean }) {
+    const small = () => compact() && !p.result;
+    return <Button testID={`${p.result ? "search-agent" : "agent"}-${p.agent().name}`} accessibilityLabel={`打开 ${p.agent().name}`} onPress={() => openAgent(p.agent().id)}
+      tooltip={<Tooltip><Text>{p.agent().name} · {preview(p.agent())}</Text></Tooltip>}
+      hoverStyle={{ backgroundColor: c.bubble }} focusVisibleStyle={{ borderWidth: 2, borderColor: c.accent }}
+      style={{ flexDirection: p.pinned || small() ? "column" : "row", alignItems: "center", gap: 9, padding: small() ? 6 : 10, minHeight: small() ? 58 : 66, borderRadius: 16, backgroundColor: agentId() === p.agent().id ? c.bubble : "transparent", alignSelf: p.pinned ? "center" : "stretch", width: p.pinned ? (small() ? 58 : 108) : undefined }}>
+      <Avatar id={`roster-avatar-${p.agent().id}`} name={p.agent().name} mascot={agentMascot(p.agent().id)} size={p.pinned && !small() ? 64 : 42} state={rosterState(p.agent())} static={rosterState(p.agent()) === "idle"} />
+      <If when={!small()}><View style={{ flex: p.pinned ? undefined : 1, gap: 4 }}>
+        <Text style={{ color: c.text, fontSize: p.pinned ? 14 : 15, fontWeight: "500", numberOfLines: 1 }}>{p.agent().name}</Text>
+        <If when={!p.pinned}><Text style={{ color: c.muted, fontSize: 13, numberOfLines: 1 }}>{preview(p.agent())}</Text></If>
+      </View></If>
+    </Button>;
   }
   function agentName(id: string | undefined) {
     return state()?.agents.find(a => a.id === id)?.name;
@@ -228,11 +269,17 @@ function App() {
   }
   return <View onLayout={e => viewport.set(e.bounds.size)} style={{ flex: 1, backgroundColor: c.paper }}>
     <View style={{ flex: 1, flexDirection: "row" }}>
-    <If when={viewport().width >= 640 || rosterOpen()}><View testID="agent-roster" style={{ width: viewport().width >= 640 ? 188 : 148, paddingTop: 44, paddingHorizontal: 10, gap: 14, borderRightWidth: 1, borderColor: c.line, backgroundColor: c.card }}>
-      <Text style={{ fontSize: 13, fontWeight: "600", paddingHorizontal: 8, color: c.muted }}>我的 Agent</Text>
-      <Scroll style={{ flex: 1 }}><Each of={roster()}>{a => <Button testID={`agent-${a().name}`} accessibilityLabel={`打开 ${a().name}`} onPress={() => openAgent(a().id)} style={{ ...row, padding: 8, borderRadius: 12, backgroundColor: agentId() === a().id ? c.bubble : c.card }}>
-        <Avatar name={a().name} mascot={agentMascot(a().id)} size={26} state="idle" static /><View style={{ flex: 1, gap: 3 }}><Text style={{ color: c.text, fontSize: 14 }}>{a().name}</Text><Text style={{ color: c.muted, fontSize: 11, numberOfLines: 1 }}>{a().activity || a().duty || status(a().status)}</Text></View>
-      </Button>}</Each></Scroll>
+    <If when={viewport().width >= 640 || rosterOpen()}><View testID="agent-roster" style={{ width: compact() ? 80 : 248, paddingTop: 44, paddingHorizontal: 10, paddingBottom: 14, gap: 18, borderRightWidth: 1, borderColor: c.line, backgroundColor: c.sidebar }}>
+      <View style={{ flexDirection: compact() ? "column" : "row", alignItems: "center", justifyContent: "flex-end", gap: 8 }}>
+        <SidebarIcon kind="collapse" label={compact() ? "展开侧栏" : "收起侧栏"} onPress={() => compact.set(!compact())} />
+        <SidebarIcon kind="search" label="搜索 Agent" onPress={() => searchOpen.set(true)} />
+      </View>
+      <Each of={roster().filter(a => a.id === mainAgentId())}>{a => <AgentEntry agent={a} pinned />}</Each>
+      <View style={{ height: 1, marginHorizontal: compact() ? 10 : 12, backgroundColor: c.line }} />
+      <Scroll style={{ flex: 1 }} contentStyle={{ gap: 5 }}>
+        <If when={!compact()}><Text style={{ fontSize: 12, paddingHorizontal: 10, paddingBottom: 6, color: c.muted }}>我的 Agent</Text></If>
+        <Each of={roster().filter(a => a.id !== mainAgentId())}>{a => <AgentEntry agent={a} />}</Each>
+      </Scroll>
     </View></If>
     <View style={{ flex: 1 }}>
     <If when={viewport().width < 640}><Action label="切换 Agent" onPress={() => rosterOpen.set(!rosterOpen())} /></If>
@@ -263,6 +310,13 @@ function App() {
       </View>
     </View></If>
     </View>
+    <If when={searchOpen()}><Dialog testID="agent-search" accessibilityLabel="搜索 Agent" onOpenChange={e => { if (!e.open) closeSearch(); }} backdropStyle={{ backgroundColor: "#00000030" }} style={{ width: 480, maxWidth: "92%", maxHeight: "75%", padding: 16, gap: 12, borderRadius: 22, backgroundColor: c.card }}>
+      <View style={row}><Input testID="agent-search-input" accessibilityLabel="搜索名称、职责或最近消息" autoFocus value={searchQuery()} onChange={e => searchQuery.set(e.value)} onCompositionChange={e => composing.set(e.composing)} placeholder="搜索名称、职责或最近消息…" onSubmit={() => { const first = searchResults()[0]; if (first) openAgent(first.id); }} style={{ flex: 1, height: 40, paddingHorizontal: 10, fontSize: 15, color: c.text, backgroundColor: c.bubble, borderRadius: 12 }} /><Action label="关闭搜索" icon="×" onPress={closeSearch} /></View>
+      <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 4 }}><Each of={searchResults()}>{a => <AgentEntry agent={a} result />}</Each>
+        <If when={!searchResults().length}><Text style={{ padding: 24, fontSize: 14, color: c.muted }}>没有找到匹配的 Agent</Text></If>
+      </Scroll>
+      <Text style={{ fontSize: 11, color: c.muted }}>⌘K 搜索 · Enter 打开首项 · Esc 关闭</Text>
+    </Dialog></If>
     <If when={reply()}><Dialog testID="reply-panel" accessibilityLabel="引用回复面板" onOpen={() => replyInput?.focus()} onClose={() => mainInput?.focus()} onOpenChange={e => { if (!e.open) closeReply(); }} backdropStyle={{ backgroundColor: "transparent" }}
       style={{ position: "absolute", bottom: 8, left: Math.max(8, (viewport().width - width()) / 2), width: Math.min(width(), viewport().width - 16), maxHeight: Math.min(viewport().height * (viewport().width <= 720 ? 0.60 : 0.52), 480), borderRadius: 28, borderWidth: 1, borderColor: c.line, backgroundColor: c.paper, boxShadow: "0 12px 28px #00000025", paddingTop: 8 }}>
       <View style={{ ...row, paddingHorizontal: 18, justifyContent: "space-between" }}><Text style={{ fontSize: 12, color: c.muted }}>引用回复</Text><Action label="关闭引用回复" icon="×" onPress={closeReply} /></View>

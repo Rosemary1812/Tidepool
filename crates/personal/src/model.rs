@@ -60,6 +60,11 @@ impl Member {
     }
     pub fn summary(&self) -> Agent {
         Agent {
+            last_message: self.messages.iter().rev()
+                .find(|m| !m.text.trim().is_empty())
+                .map(|m| m.text.split_whitespace().collect::<Vec<_>>().join(" ")
+                    .chars().take(180).collect())
+                .unwrap_or_default(),
             id: self.id.clone(),
             name: self.settings.name.clone(),
             kernel: self.settings.kernel.clone(),
