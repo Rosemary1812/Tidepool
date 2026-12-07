@@ -11,7 +11,6 @@ with wave.open(str(home/'sample.wav'),'wb') as audio:
  audio.setparams((1,2,8000,0,'NONE','not compressed'));audio.writeframes(b'\0\0'*8000)
 (home/'report.txt').write_text('Tidepool persistent presentation acceptance\n')
 env=dict(os.environ,PERSONAL_HOME=str(home),PERSONAL_EXTENSION=str(ROOT/'extensions/coordinator.mjs'))
-env['PATH']='/Users/lulingxi/.local/share/fnm/node-versions/v22.23.2/installation/bin:'+env['PATH']
 binary=str(ROOT/'target/debug/personal-daemon');log=(home/'daemon.log').open('a')
 def boot():
  (home/'endpoint.json').unlink(missing_ok=True)

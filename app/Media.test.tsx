@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { parseFiles } from "./Media";
+import { parseFiles } from "./media-data";
 test("presentation decoder rejects invalid persisted content", () => {
   expect(() => parseFiles('{"files":[{"path":"https://example.com"}]}')).toThrow();
   expect(() => parseFiles('{"files":null}')).toThrow();
