@@ -1,4 +1,5 @@
 """Exercise first-run setup and a persisted Wuu workspace through the real daemon."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
@@ -13,11 +14,11 @@ from agent_workspace import DAEMON, ROOT, until
 
 
 @contextmanager
-def running(home):
+def running(home, binary=DAEMON):
     env = {**os.environ, 'PERSONAL_HOME': str(home)}
     endpoint = home / 'endpoint.json'
     endpoint.unlink(missing_ok=True)
-    proc = subprocess.Popen([DAEMON], env=env)
+    proc = subprocess.Popen([binary], env=env)
     try:
         until(endpoint.exists, 'daemon endpoint', 5)
 
@@ -138,6 +139,60 @@ def test_setup():
             assert view['messages'][-1]['text'] == 'False:reject_once'
 
 
+def test_upgrade(previous_daemon):
+    with tempfile.TemporaryDirectory() as folder:
+        home = Path(folder)
+        env = {**os.environ, 'PERSONAL_HOME': folder}
+
+        def ensure():
+            return subprocess.run([DAEMON, 'ensure'], env=env, capture_output=True, text=True, timeout=15)
+
+        with running(home, previous_daemon) as rpc:
+            old = rpc('snapshot')
+            assert 'setup' not in old and old['settings']['kernel'] == 'wuu'
+            original_endpoint = (home / 'endpoint.json').read_bytes()
+            rpc('settings', **custom(old['settings']))
+            rpc('chat', id='in-flight', text='permission check')
+            approval = until(lambda: next((a for a in rpc('snapshot')['approvals']
+                                           if a['status'] == 'pending'), None), 'old approval', 10)
+            busy = ensure()
+            assert busy.returncode and '重试启动' in busy.stderr, busy
+            assert (home / 'endpoint.json').read_bytes() == original_endpoint
+            assert rpc('snapshot')['approvals'][-1]['id'] == approval['id']
+            rpc('approval', id=approval['id'], decision='decline')
+            until(lambda: rpc('snapshot')['main_status'] == 'idle', 'old turn settled', 10)
+            rpc('settings', **old['settings'])
+
+            try:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    starts = [pool.submit(ensure), pool.submit(ensure)]
+                    for start in starts:
+                        result = start.result()
+                        assert result.returncode == 0, result.stderr
+                new_endpoint = (home / 'endpoint.json').read_bytes()
+                assert new_endpoint != original_endpoint
+                view = rpc('snapshot')
+                assert view['setup'] == 'migration' and view['main_agent_id'] == old['main_agent_id']
+                assert view['messages'][-1]['text'] == 'False:reject_once'
+                assert ensure().returncode == 0
+                assert (home / 'endpoint.json').read_bytes() == new_endpoint
+            finally:
+                rpc('daemon_exit')
+                def stopped():
+                    try:
+                        rpc('snapshot')
+                    except ValueError:
+                        return True
+                    return False
+                until(stopped, 'temporary daemon exit', 5)
+
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--previous-daemon', type=Path, help='also exercise hot upgrade from the previous release')
+    options = parser.parse_args()
     test_setup()
     print('PASS first connection, pending legacy migration, preserved history and queued handoff after restart')
+    if options.previous_daemon:
+        test_upgrade(options.previous_daemon)
+        print('PASS busy legacy daemon retained; two concurrent launches upgrade only when idle')

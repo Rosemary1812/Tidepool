@@ -523,7 +523,82 @@ fn personal_rule(file: &str, request: &Value) -> Result<Value, String> {
     }
     Ok(result)
 }
+fn ensure_daemon() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
+
+    let root = data_dir();
+    fs::create_dir_all(&root)?;
+    // Multiple windows can launch together. Only this check and replacement are serialized.
+    let startup = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("startup.lock"))?;
+    startup.lock_exclusive()?;
+    let daemon_lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("daemon.lock"))?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut exiting = None;
+    while daemon_lock.try_lock_exclusive().is_err() {
+        if let Ok(raw) = fs::read(root.join("endpoint.json"))
+            && let Ok(endpoint) = serde_json::from_slice::<Endpoint>(&raw)
+            && exiting.as_ref() != Some(&endpoint.token)
+            && let Ok(snapshot) = call(&endpoint, "snapshot", json!({}))
+        {
+            if snapshot["setup"].is_string() {
+                return Ok(());
+            }
+            // Address this exact instance, even if another client has since replaced endpoint.json.
+            call(&endpoint, "daemon_exit", json!({})).map_err(|detail| {
+                format!("旧版后台暂时无法退出（{detail}）。请在旧版 Tidepool 中处理待确认的请求，等待当前任务结束后重试启动。")
+            })?;
+            exiting = Some(endpoint.token);
+        }
+        if Instant::now() >= deadline {
+            return Err("后台尚未就绪，请稍后重试启动。".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    FileExt::unlock(&daemon_lock)?;
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join("daemon.log"))?;
+    let mut child = Command::new(std::env::current_exe()?)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .process_group(0)
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if request("snapshot", json!({})).is_ok_and(|state| state["setup"].is_string()) {
+            return Ok(());
+        }
+        if child.try_wait()?.is_some() || Instant::now() >= deadline {
+            return Err(format!(
+                "后台启动失败，请查看 {} 后重试。",
+                root.join("daemon.log").display()
+            )
+            .into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("ensure") {
+        if let Err(error) = ensure_daemon() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("rpc") {
         let method = std::env::args().nth(2).unwrap_or("snapshot".into());
         let args: Value = serde_json::from_str(&std::env::args().nth(3).unwrap_or("{}".into()))?;

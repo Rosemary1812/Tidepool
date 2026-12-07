@@ -17,8 +17,14 @@ impl Personal {
             let executable = std::env::current_exe().map_err(|e| e.to_string())?;
             let bin = executable.parent().ok_or("找不到客户端目录")?;
             let daemon = bin.join("personal-daemon");
-            if !daemon.is_file() || request("snapshot", json!({})).is_ok() {
+            if request("snapshot", json!({})).is_ok_and(|state| state["setup"].is_string()) {
                 return Ok(());
+            }
+            if let Some(dev_daemon) = std::env::var_os("PERSONAL_DAEMON") {
+                return ensure(std::process::Command::new(dev_daemon));
+            }
+            if !daemon.is_file() {
+                return Err("找不到本地后台，请使用 scripts/personal run 启动开发版。".into());
             }
             let root = personal::data_dir();
             std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
@@ -37,18 +43,13 @@ impl Personal {
             }
             let home = std::env::var("HOME").unwrap_or_default();
             let path = format!("{home}/.local/bin:{home}/.grok/bin:{home}/.local/share/fnm/aliases/default/bin:{home}/.local/share/fnm/node-versions/v22.23.2/installation/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:{}", std::env::var("PATH").unwrap_or_default());
-            let log = std::fs::OpenOptions::new().create(true).append(true)
-                .open(root.join("daemon.log")).map_err(|e| e.to_string())?;
-            std::process::Command::new(daemon)
-                .env("PATH", path)
+            let mut command = std::process::Command::new(daemon);
+            command.env("PATH", path)
+                .env("PYTHONDONTWRITEBYTECODE", "1")
                 .env("PERSONAL_EXTENSION", resources.join("extensions/coordinator.mjs"))
                 .env("PERSONAL_EXTERNAL", resources.join("engines/agent.py"))
-                .env("PERSONAL_RULES", resources.join("rules"))
-                .stdin(std::process::Stdio::null())
-                .stderr(log.try_clone().map_err(|e| e.to_string())?)
-                .stdout(log)
-                .spawn().map_err(|e| e.to_string())?;
-            Ok(())
+                .env("PERSONAL_RULES", resources.join("rules"));
+            ensure(command)
         }).await.map_err(|e| e.to_string())?
     }
     /// Read the persisted state through the local daemon.
@@ -183,6 +184,14 @@ impl Personal {
             text,
         )
         .map_err(|e| e.to_string())
+    }
+}
+fn ensure(mut command: std::process::Command) -> Result<(), String> {
+    let output = command.arg("ensure").output().map_err(|e| e.to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
     }
 }
 fn safe_key(key: &str) -> String {

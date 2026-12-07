@@ -195,7 +195,8 @@ function App() {
   const viewport = signal({ width: 1000, height: 780 }), showAll = signal(false), composing = signal(false), avatarFocused = signal(false);
   const avatarActivity = computed(() => avatarState(state(), sending(), Boolean(connectionError())));
   let list: ListRef | undefined, replyList: ListRef | undefined, mainInput: InputRef | undefined, replyInput: InputRef | undefined;
-  let mounted = true, polling = false;
+  const startupError = signal("");
+  let mounted = true, polling = false, started = false, starting = false;
   const window = currentWindow();
   window.set({ title: "Tidepool", titleBar: { style: "hidden", height: 42 } });
   window.on("closePress", () => window.hide());
@@ -203,7 +204,7 @@ function App() {
   Tray.set({ icon: avatar, tooltip: "Tidepool", onClick: () => window.focus(), menu: [{ label: "打开 Tidepool", onSelect: () => window.focus() }, { label: "停止当前 Agent", onSelect: () => { void act(() => Personal.stop(agentId())); } }, { label: "退出客户端（后台继续）", role: "quit" }] });
   cleanup(() => { mounted = false; Tray.set(null); });
   async function refresh() {
-    if (polling) return;
+    if (!started || polling) return;
     polling = true;
     try { const requested = agentId();
       const next = await Personal.snapshot(requested);
@@ -216,7 +217,14 @@ function App() {
     catch (e) { if (mounted) connectionError.set(String(e)); } finally { polling = false; }
   }
   async function act(work: () => Promise<void>) { notice.set(""); try { await work(); await refresh(); } catch (e) { notice.set(String(e)); } }
-  void Personal.start().then(refresh).catch(e => notice.set(String(e)));
+  async function start() {
+    if (starting) return;
+    starting = true; startupError.set("");
+    try { await Personal.start(); if (mounted) { started = true; await refresh(); } }
+    catch (e) { if (mounted) startupError.set(String(e)); }
+    finally { starting = false; }
+  }
+  void start();
   const timer = setInterval(() => { void refresh(); }, 350); cleanup(() => clearInterval(timer));
   effect(() => {
     if (composing() || (!reply() && panel() === "closed")) return;
@@ -340,7 +348,7 @@ function App() {
     </Button>;
   }
   return <View onLayout={e => viewport.set(e.bounds.size)} style={{ flex: 1, backgroundColor: c.paper }}>
-    <If when={state()} else={<View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }}><Text style={{ color: c.muted }}>{notice() || connectionError() || "正在打开 Tidepool…"}</Text></View>}>
+    <If when={state()} else={<View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12 }}><Text style={{ color: c.muted }}>{startupError() || connectionError() || "正在打开 Tidepool…"}</Text><If when={startupError()}><Action label="重试启动" primary onPress={() => { void start(); }} /></If></View>}>
     <If when={state()?.setup === "new" || (state()?.setup === "migration" && migrating())} else={<>
     <View style={{ flex: 1, flexDirection: "row" }}>
     <If when={viewport().width >= 640 || rosterOpen()}><View testID="agent-roster" style={{ width: viewport().width >= 640 ? 188 : 148, paddingTop: 44, paddingHorizontal: 10, gap: 14, borderRightWidth: 1, borderColor: c.line, backgroundColor: c.card }}>
@@ -362,7 +370,7 @@ function App() {
       <Action id="migrate-agent" label="选择新连接" primary onPress={() => { panel.set("closed"); reply.set(null); migrating.set(true); }} />
     </View></If>
     <If when={state()?.setup === "ready" && (notice() || connectionError() || state()?.error || ["connecting", "stopping"].includes(state()?.mainStatus ?? ""))}><View style={{ ...row, paddingHorizontal: 20, paddingVertical: 8, backgroundColor: dark() ? "#392a28" : "#fbefec" }}><Text style={{ flex: 1, fontSize: 12, color: "#b45147", numberOfLines: 3 }}>{notice() || connectionError() || state()?.error || (state()?.mainStatus === "stopping" ? "正在等待停止确认。无响应时可强制重连，未确认的输入不会重发。" : "正在连接…")}</Text><Action id="reconnect" label={state()?.mainStatus === "stopping" ? "强制重连" : "重连"} onPress={() => { void act(() => Personal.reconnect(agentId())); }} /><Action label="设置" onPress={() => { selected.set(""); panel.set("profile"); }} /></View></If>
-    <If when={mainMessages().length > 0} else={<View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 28, paddingBottom: 72 }}><Text style={{ fontSize: 20, color: c.text }}>今天，想一起处理什么？</Text><Text style={{ fontSize: 14, color: c.muted }}>给助手发一条消息，或从这个问题开始。</Text><If when={state()?.setup === "ready"}><Action id="conversation-starter" label="你能帮我做什么？" onPress={() => { if (!draft().trim()) edit("你能帮我做什么？"); mainInput?.focus(); }} /></If></View>}>
+    <If when={mainMessages().length > 0} else={<View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 28, paddingBottom: 72 }}><Text style={{ fontSize: 20, color: c.text }}>{state()?.setup === "ready" ? "今天，想一起处理什么？" : "这里还没有聊天记录"}</Text><If when={state()?.setup === "ready"}><Text style={{ fontSize: 14, color: c.muted }}>给助手发一条消息，或从这个问题开始。</Text><Action id="conversation-starter" label="你能帮我做什么？" onPress={() => { if (!draft().trim()) edit("你能帮我做什么？"); mainInput?.focus(); }} /></If></View>}>
       <List testID="messages" ref={list} each={mainMessages()} keyExtractor={m => m.id} estimatedItemSize={100} initialScrollAtEnd maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 60 }} style={{ flex: 1 }} contentStyle={{ paddingTop: 10, paddingBottom: 12 }}>{item => <MessageRow message={item} />}</List>
     </If>
     <Each of={state()?.approvals.filter(a => a.status === "pending") ?? []}>{a => <View style={{ width: "92%", maxWidth: width(), alignSelf: "center", padding: 15, gap: 8, borderRadius: 16, borderWidth: 1, borderColor: "#bda580", backgroundColor: c.card }}><Text style={{ fontSize: 14, color: c.text }}>需要你确认</Text><Scroll style={{ maxHeight: 120 }}><Text style={{ fontSize: 11, color: c.muted }}>{a().detail}</Text></Scroll><View style={row}><Action label="拒绝" onPress={() => { void act(() => Personal.approve(agentId(), a().id, false)); }} /><Action label="仅批准本次" primary onPress={() => { void act(() => Personal.approve(agentId(), a().id, true)); }} /></View></View>}</Each>

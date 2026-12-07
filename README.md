@@ -55,6 +55,11 @@ Pi 使用自己的 RPC、提供方配置与扩展。Claude Code 使用 stream-js
 ```sh
 ./scripts/personal check
 ./scripts/personal test
+cargo build -p personal
+node --test rules/tests/records-review.mjs
+python3 tests/connection.py
+python3 tests/local_setup.py
+python3 tests/onboarding_ui.py
 ./scripts/personal avatar-test
 ./scripts/personal acp-test
 ./scripts/personal acp-test --ui
@@ -66,7 +71,7 @@ python3 tests/agent_chain.py
 
 这些预设提供 ACP 启动配置，不代表每个 CLI 的全部功能都已支持或经过真实账号验证。需要客户端文件或终端 API 的功能暂不支持。
 
-ACP 协议测试使用本地子进程替身。加 `--ui` 会用 NSH 操作自定义 ACP 设置和授权按钮。用已登录的 Devin、Claude 做桌面验收时，在独立的 `PERSONAL_HOME` 下启动后台，再用同一环境运行 `nsh test app/AcpLive.test.tsx --target macos`。
+首次设置测试使用临时数据库和本地 ACP 测试程序，覆盖连接、起名、查看旧聊天和迁移后的恢复。ACP 协议测试使用本地子进程替身。加 `--ui` 会用 NSH 操作自定义 ACP 设置和授权按钮。用已登录的 Devin、Claude 做桌面验收时，在独立的 `PERSONAL_HOME` 下启动后台，再用同一环境运行 `nsh test app/AcpLive.test.tsx --target macos`。
 
 真实引擎测试使用临时工作目录并消耗模型额度。委派测试核查执行者写出的文件、审阅结果、身份与重启后的事项。内核交接测试在执行者工作时切换委托方内核，核对投递次数。测试前运行一次开发启动，或运行 `cargo build -p personal` 构建后台。
 
