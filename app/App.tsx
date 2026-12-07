@@ -129,6 +129,8 @@ function App() {
       else closePanel();
     }, { when: "always" });
   });
+  const chatColumn = signal({ x: 0, width: 640 });
+  const sheetWidth = () => Math.min(width(), chatColumn().width - 16);
   const width = () => viewport().width >= 1024 ? 768 : 640;
   const busy = () => ["running", "stopping"].includes(state()?.mainStatus ?? "");
   const messages = () => state()?.messages.filter(m => m.text || m.status === "streaming") ?? [];
@@ -264,7 +266,7 @@ function App() {
         <Avatar name={a().name} mascot={agentMascot(a().id)} size={26} state="idle" static /><View style={{ flex: 1, gap: 3 }}><Text style={{ color: c.text, fontSize: 14 }}>{a().name}</Text><Text style={{ color: c.muted, fontSize: 11, numberOfLines: 1 }}>{a().activity || a().duty || status(a().status)}</Text></View>
       </Button>}</Each></Scroll>
     </View></If>
-    <View style={{ flex: 1 }}>
+    <View onLayout={e => chatColumn.set({ x: e.bounds.origin.x, width: e.bounds.size.width })} style={{ flex: 1 }}>
     <If when={viewport().width < 640}><Action label="切换 Agent" onPress={() => rosterOpen.set(!rosterOpen())} /></If>
     <View style={{ height: 116, paddingTop: 28, alignItems: "center", justifyContent: "center" }}>
       <If when={panel() !== "profile"}><View style={{ alignItems: "center", gap: 3 }}>
@@ -294,7 +296,7 @@ function App() {
     </View></If>
     </View>
     <If when={reply()}><Dialog animation={reduceMotion() ? "none" : "fade"} testID="reply-panel" accessibilityLabel="引用回复面板" onOpen={() => replyInput?.focus()} onClose={() => mainInput?.focus()} onOpenChange={e => { if (!e.open) closeReply(); }} backdropStyle={{ backgroundColor: dark() ? "#00000040" : "#17192318" }}
-      style={{ position: "absolute", bottom: 8, left: Math.max(8, (viewport().width - width()) / 2), width: Math.min(width(), viewport().width - 16), maxHeight: Math.min(viewport().height * (viewport().width <= 720 ? 0.60 : 0.52), 480), borderRadius: 28, borderWidth: 1, borderColor: c.line, backgroundColor: c.paper, boxShadow: "0 12px 28px #00000025", paddingTop: 8 }}>
+      style={{ position: "absolute", bottom: 8, left: chatColumn().x + (chatColumn().width - sheetWidth()) / 2, width: sheetWidth(), maxHeight: Math.min(viewport().height * (viewport().width <= 720 ? 0.60 : 0.52), 480), borderRadius: 28, borderWidth: 1, borderColor: c.line, backgroundColor: c.paper, boxShadow: "0 12px 28px #00000025", paddingTop: 8 }}>
       <View style={{ ...row, paddingHorizontal: 18, justifyContent: "space-between" }}><Text style={{ fontSize: 12, color: c.muted }}>引用回复</Text><Action label="关闭引用回复" icon="×" onPress={closeReply} /></View>
       <View style={{ marginHorizontal: 22, marginBottom: 10, paddingLeft: 12, borderLeftWidth: 3, borderColor: c.accent }}><Text style={{ fontSize: 14, lineHeight: 20, color: c.muted, numberOfLines: 3 }}>{reply()?.text}</Text></View>
       <If when={replies().length > 0}><List ref={replyList} testID="reply-messages" each={replies()} keyExtractor={m => m.id} estimatedItemSize={90} initialScrollAtEnd maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 60 }} style={{ height: Math.min(210, viewport().height * 0.25), flexShrink: 1 }}>{m => <MessageRow message={m} thread />}</List></If>
