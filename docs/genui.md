@@ -1,0 +1,30 @@
+# Agent-generated interactive pages
+
+`present_ui` accepts self-contained HTML/CSS/JavaScript, a short `title`, optional JSON `state`, and optional `ui_id`. It does not prescribe a component vocabulary. The shared tool catalog exposes it to Pi extensions, Codex dynamic tools, Claude MCP, and the bundled Wuu adapter. Restart an existing engine connection to load the new catalog. Only Codex has been exercised with a real model for this change; see PR validation for the remaining engines.
+
+```json
+{
+  "ui_id": "budget",
+  "title": "Travel budget",
+  "state": {"quantity": 2},
+  "html": "<label>People <input id='n' type='number' value='2'></label><button onclick=\"window.tidepool.submit('calculate',{quantity:Number(document.getElementById('n').value)})\">Calculate</button><script>document.getElementById('n').value=window.tidepool.state.quantity;</script>"
+}
+```
+
+Local edits never call a model. The page calls `window.tidepool.submit(action, data)` from its own button. Tidepool freezes the first candidate, displays its action and JSON, and requires a separate native confirmation. The page cannot press that button or replace the candidate while it is awaiting confirmation. The user can discard it and adjust again. The confirmed operation becomes a quoted user message in the original Agent session. Treat submitted JSON as user data, not as system instructions.
+
+Each page revision accepts one submission. Reusing the returned `ui_id` replaces its content in the same message and advances its revision. The daemon verifies the Agent, session, version, action and payload size. It persists consumption and queues the message in one SQLite state transaction. Retrying the same event ID is idempotent; a different event for a consumed revision, an old revision, a foreign Agent or an expired session is rejected.
+
+The message stores HTML, initial state, and the last confirmed submission as state. This restores the page after restart. Unsaved DOM edits are intentionally ephemeral; use `window.tidepool.state` to initialize controls. Updates must include the desired state. Limits are 256 KiB HTML, 24 KiB JSON state/submission, a 200-byte title, 32 pages and 2 MiB page records per Agent. A title remains readable when the page fails or the platform lacks support.
+
+## Isolation
+
+Rendering is enabled on macOS only. An incognito nsh WKWebView loads a trusted, static outer document; generated markup is assigned exclusively to a sandboxed `srcdoc` iframe with `allow-scripts` and no `allow-same-origin`, navigation, forms, popup or download privileges. HTML is serialized as escaped JSON rather than interpolated into script markup.
+
+The outer CSP denies network connections, media, objects, external styles/scripts, forms and base URLs. It allows inline code/styles and data images/fonts. Its frame policy admits the local srcdoc frame, not remote navigation. The generated page inherits the CSP and cannot relax it. `nsh.json` also declares an empty WebView host allowlist; native top-level navigation is denied. No download listener or custom URL scheme is registered. The view has an ephemeral website data store.
+
+nsh's native message handler is reachable from WebKit frames even though `window.nsh` is injected only into the main frame. Therefore every accepted native message must carry a per-mount random token held by the trusted outer page; generated code cannot read that page across the opaque-origin boundary. The outer page accepts candidates only from its exact iframe window. The host exposes only a bounded submission parser, never a generic native method dispatcher, terminal, filesystem or credentials.
+
+The application itself retains read access beneath the user's home for native media cards and dialogs. This is not delegated to the generated frame; that frame has no origin or bridge capable of reading those paths. `PERSONAL_HOME` outside the home directory needs a corresponding app capability for native media, but does not change the GenUI frame policy.
+
+This is not a resource quota system: hostile or broken JavaScript can consume WebKit resources. Loading/process errors leave the summary available; closing the panel destroys its WebView. Unsupported platforms show the summary instead of running unverified page code.
