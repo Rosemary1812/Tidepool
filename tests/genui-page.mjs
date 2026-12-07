@@ -15,4 +15,13 @@ const frame = {};
 const outer = genuiPage('<p>Test</p>', {}, 'secret').match(/<script>([\s\S]*)<\/script>/)[1];
 new Function('document', 'window', outer)({getElementById:()=>frame}, {addEventListener(){}});
 new Function(frame.srcdoc.match(/<script>([\s\S]*)<\/script>/)[1]);
+const refusedFrame = {};
+let refusal;
+new Function('document', 'window', 'RTCPeerConnection', outer)(
+  {getElementById:()=>refusedFrame},
+  {addEventListener(){},nsh:{postMessage(raw){refusal=JSON.parse(raw);}}},
+  class { close(){} },
+);
+assert.equal(refusedFrame.srcdoc, undefined);
+assert.equal(typeof refusal.error, 'string');
 console.log('GenUI envelope and HTML embedding checks passed');

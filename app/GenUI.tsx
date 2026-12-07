@@ -1,6 +1,7 @@
-import { cleanup, effect, platform, Scroll, signal, Text, View, WebView } from "nsh";
+import { cleanup, effect, platform, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Personal } from "personal/native";
+import { GenUIWebView } from "./GenUIWebView";
 import { genuiPage, parsePageEvent, type Submission } from "./genui-page";
 
 type Presentation = Awaited<ReturnType<typeof Personal.snapshot>>["messages"][number]["content"][number];
@@ -56,12 +57,12 @@ function PagePanel(p: { content: Presentation }) {
   return <View style={{ gap: 8, width: "100%" }}>
     <Text style={{ fontSize: 12, color: "#89838b" }}>页面调整在本地进行。点击页面中的提交，再确认发送给原 Agent。</Text>
     <If when={!loaded() && !error()}><Text style={{ color: "#89838b", fontSize: 12 }}>正在加载页面…</Text></If>
-    <WebView testID={`ui-web-${p.content.id}`} html={source} incognito style={{ height: 340, width: "100%", backgroundColor: "#ffffff" }}
+    <GenUIWebView testID={`ui-web-${p.content.id}`} html={source} style={{ height: 340, width: "100%", backgroundColor: "#ffffff" }}
       onLoad={() => loaded.set(true)} onError={e => error.set(`页面不可用：${e.message}`)}
       onMessage={e => { if (!sent() && !sending() && !pending()) { const event = parsePageEvent(e.data, token); if (event?.kind === "error") error.set(`页面脚本错误：${event.message}`); else if (event?.kind === "submission") { eventId = Personal.newId(); pending.set(event.value); error.set(""); } } }} />
     <If when={pending() && !sent()}><View style={{ gap: 6 }}>
       <Text style={{ fontSize: 12, color: "#89838b" }}>{`待发送操作：${pending()?.action}`}</Text>
-      <Scroll style={{ maxHeight: 120 }}><Text selectable style={{ fontSize: 12, color: "#89838b" }}>{JSON.stringify(pending()?.data, null, 2)}</Text></Scroll>
+      <Scroll style={{ maxHeight: 120 }}><View selectable><Text style={{ fontSize: 12, color: "#89838b" }}>{JSON.stringify(pending()?.data, null, 2)}</Text></View></Scroll>
       <Button testID={`ui-confirm-${p.content.id}`} disabled={sending()} onPress={() => { void submit(); }} style={{ padding: 10, borderRadius: 10, backgroundColor: "#3566f0" }}>
         <Text style={{ color: "#ffffff", fontSize: 14 }}>{sending() ? "正在发送…" : "确认发送给 Agent"}</Text>
       </Button>

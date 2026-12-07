@@ -199,3 +199,10 @@ fn safe_key(key: &str) -> String {
 fn native(registry: &mut Registry) {
     registry.module::<Personal>();
 }
+
+#[cfg(target_os = "macos")]
+mod genui;
+#[native_components(macos)]
+fn components(components: &nsh_platform_macos::Components) {
+    genui::register(components);
+}

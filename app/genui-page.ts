@@ -34,5 +34,7 @@ window.addEventListener('message',event=>{if(event.source!==frame.contentWindow)
 if(!v)return;if(v.kind==='tidepool-error'&&typeof v.message==='string'){window.nsh.postMessage(JSON.stringify({token,error:v.message.slice(0,300)}));return;}
 if(v.kind!=='tidepool-submit'||typeof v.action!=='string')return;
 try{const raw=JSON.stringify({token,action:v.action,data:v.data});if(raw.length<=32768)window.nsh.postMessage(raw)}catch{}});
+let rtcAvailable=false;try{const rtc=new RTCPeerConnection();rtc.close();rtcAvailable=true}catch{}
+if(rtcAvailable){window.nsh.postMessage(JSON.stringify({token,error:'当前 WebKit 未禁用实时网络连接，页面已阻止加载'}));return;}
 frame.srcdoc=${scriptJSON(bridge + html)};})();<\/script></body></html>`;
 }
