@@ -26,7 +26,6 @@ case "$action" in
   avatar-test) "$cli" test app/Avatar.test.tsx "$@" ;;
   ui-test) "$cli" test app/App.test.tsx "$@" ;;
   run)
-    "$root/wuu/build.sh"
     cargo build -p personal
     mkdir -p "$PERSONAL_HOME"
     nohup "$root/target/debug/personal-daemon" >>"$PERSONAL_HOME/daemon.log" 2>&1 </dev/null &

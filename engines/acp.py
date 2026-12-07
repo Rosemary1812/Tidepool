@@ -107,14 +107,40 @@ class AcpTurn:
                     raise RuntimeError(message)
                 return rpc['result']
 
-    def run(self, message, system, address):
-        adapter = self.adapter
-        adapter.start(adapter.args)
+    def initialize(self):
         init = self.request('initialize', {'protocolVersion': 1, 'clientCapabilities': {},
                                           'clientInfo': {'name': 'tidepool', 'version': '1'}})
         if init.get('protocolVersion') != 1:
             raise ValueError('需要 ACP v1')
         self.auth = [a.get('name', a['id']) for a in init.get('authMethods', [])]
+        return init
+
+    def open_session(self, method, config, init):
+        try:
+            info = self.request(method, config)
+        except AuthRequired:
+            # Only retry session setup with an explicitly advertised cached login.
+            auth = next((a['id'] for a in init.get('authMethods', []) if a['id'] == 'cached_token'), None)
+            if not auth:
+                raise
+            self.request('authenticate', {'methodId': auth})
+            info = self.request(method, config)
+        return info
+
+    def select_model(self, info, session, model):
+        if model:
+            option = next((o for o in info.get('configOptions', []) if o.get('category') == 'model' or o['id'] == 'model'), None)
+            if option:
+                self.request('session/set_config_option', {'sessionId': session, 'configId': option['id'], 'value': model})
+            elif info.get('models'):
+                self.request('session/set_model', {'sessionId': session, 'modelId': model})
+            else:
+                raise ValueError('此会话未提供模型选择，请清空模型 ID 使用 CLI 默认值')
+
+    def run(self, message, system, address):
+        adapter = self.adapter
+        adapter.start(adapter.args)
+        init = self.initialize()
         config = {'cwd': os.getcwd(), 'mcpServers': [{
             'name': 'tidepool', 'command': sys.executable, 'args': [
                 str(Path(__file__).with_name('workspace_tools.py').resolve()), address], 'env': []}]}
@@ -131,29 +157,13 @@ class AcpTurn:
             method = 'session/new'
             if state:
                 system += '\n原内核无法恢复会话。以下是近期已完成的对话，仅作为背景：\n' + state.get('history', '')
-        try:
-            info = self.request(method, config)
-        except AuthRequired:
-            # Only retry session setup with an explicitly advertised cached login.
-            auth = next((a['id'] for a in init.get('authMethods', []) if a['id'] == 'cached_token'), None)
-            if not auth:
-                raise
-            self.request('authenticate', {'methodId': auth})
-            info = self.request(method, config)
+        info = self.open_session(method, config, init)
         if method == 'session/new':
             session = info['sessionId']
         self.session = session
         history = state.get('history', '')
         adapter.save(session, history=history)
-        model = os.environ.get('PERSONAL_ACP_MODEL')
-        if model:
-            option = next((o for o in info.get('configOptions', []) if o.get('category') == 'model' or o['id'] == 'model'), None)
-            if option:
-                self.request('session/set_config_option', {'sessionId': session, 'configId': option['id'], 'value': model})
-            elif info.get('models'):
-                self.request('session/set_model', {'sessionId': session, 'modelId': model})
-            else:
-                raise ValueError('此会话未提供模型选择，请清空模型 ID 使用 CLI 默认值')
+        self.select_model(info, session, os.environ.get('PERSONAL_ACP_MODEL'))
         result = self.request('session/prompt', {'sessionId': session, 'prompt': [
             {'type': 'text', 'text': system}, {'type': 'text', 'text': message}]})
         reason = result.get('stopReason')

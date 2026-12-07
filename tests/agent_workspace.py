@@ -22,9 +22,14 @@ def until(read, description, seconds=240):
     raise TimeoutError(description)
 
 
+def connect_assistant(rpc, settings, name):
+    connection = rpc("connect_agent", **settings)
+    rpc("complete_setup", **{**settings, "name": name, "connection": connection})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--primary", default="wuu")
+    parser.add_argument("--primary", default="claude")
     parser.add_argument("--worker", default="codex")
     args = parser.parse_args()
     (ROOT / ".local").mkdir(exist_ok=True)
@@ -63,10 +68,10 @@ def main():
         try:
             view = rpc("snapshot")
             agent = view["main_agent_id"]
-            assert view["settings"]["name"] == "小满" and len(view["agents"]) == 1
+            assert view["setup"] == "new" and view["settings"]["name"] == "" and len(view["agents"]) == 1
             folder = home / "test-project"
             folder.mkdir()
-            rpc("settings", **{**view["settings"], "kernel": args.primary, "workspace": str(folder)}, agentId=agent)
+            connect_assistant(rpc, {**view["settings"], "agentId": agent, "kernel": args.primary, "workspace": str(folder)}, "小满")
             marker = uuid.uuid4().hex
             write_tool = "使用 Write 工具（无需 Bash），" if args.worker == "claude" else ""
             chat(agent, f"创建名叫阿青的 Agent，职责是验证项目，内核选 {args.worker}。用创建返回的 ID 委派一项工作：{write_tool}在项目根目录写入 result.txt，文件内容只能为 {marker}。你自己不要写文件。收到报告后检查并接受事项。")

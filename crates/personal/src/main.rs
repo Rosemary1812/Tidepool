@@ -1,3 +1,4 @@
+mod connection;
 mod model;
 mod runtime;
 use fs2::FileExt;
@@ -49,6 +50,7 @@ struct App {
     address: String,
     tokens: Arc<Mutex<HashMap<String, String>>>,
     controls: Arc<Mutex<HashMap<String, mpsc::Sender<runtime::Control>>>>,
+    connections: Arc<Mutex<HashMap<String, (String, Settings)>>>,
 }
 impl App {
     fn edit<T>(&self, f: impl FnOnce(&mut Workspace) -> Result<T, String>) -> Result<T, String> {
@@ -67,6 +69,16 @@ impl App {
         Ok(result)
     }
     fn wake(&self, aid: &str) {
+        if !self
+            .db
+            .lock()
+            .unwrap()
+            .state
+            .member(aid)
+            .is_ok_and(|m| m.setup() == "ready")
+        {
+            return;
+        }
         let mut controls = self.controls.lock().unwrap();
         if controls.contains_key(aid) {
             return;
@@ -131,7 +143,32 @@ impl App {
                 self.wake(&aid);
                 Ok(json!(true))
             }
-            "settings" => {
+            "discover_agents" => {
+                let settings = snapshot()?.settings;
+                Ok(json!(connection::discover(&settings)?))
+            }
+            "connect_agent" => {
+                let mut settings: Settings =
+                    serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+                if snapshot()?.setup == "ready" {
+                    return Err("这个助手已经完成连接".into());
+                }
+                model::kernel(&settings.kernel)?;
+                settings.validate_acp()?;
+                if !PathBuf::from(&settings.workspace).is_dir() {
+                    return Err("工作目录无效".into());
+                }
+                // Naming follows the connection check and does not affect the engine configuration.
+                settings.name.clear();
+                connection::probe(&settings)?;
+                let proof = id();
+                self.connections
+                    .lock()
+                    .unwrap()
+                    .insert(aid.clone(), (proof.clone(), settings));
+                Ok(json!(proof))
+            }
+            "settings" | "complete_setup" => {
                 let settings: Settings =
                     serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
                 model::kernel(&settings.kernel)?;
@@ -139,7 +176,28 @@ impl App {
                 if settings.name.trim().is_empty() || !PathBuf::from(&settings.workspace).is_dir() {
                     return Err("名字或工作目录无效".into());
                 }
+                let completing = method == "complete_setup";
+                if completing {
+                    let connections = self.connections.lock().unwrap();
+                    let (proof, probed) = connections.get(&aid).ok_or("请重新连接本地 Agent")?;
+                    let mut proposed = settings.clone();
+                    proposed.name.clear();
+                    if Some(proof.as_str()) != args["connection"].as_str() || &proposed != probed {
+                        return Err("连接配置已更改，请重新连接".into());
+                    }
+                }
                 self.edit(|w| {
+                    let member = w.member(&aid)?;
+                    if completing {
+                        if member.setup() == "ready" {
+                            return Err("这个助手已经完成连接".into());
+                        }
+                        if member.setup() == "migration" && settings.name != member.settings.name {
+                            return Err("迁移时请保留助手的原名".into());
+                        }
+                    } else if member.setup() != "ready" {
+                        return Err("请先完成本地 Agent 的连接".into());
+                    }
                     if w.members
                         .values()
                         .any(|m| m.id != aid && m.settings.name == settings.name)
@@ -185,8 +243,13 @@ impl App {
                     a.settings = settings;
                     a.status = "idle".into();
                     a.error.clear();
-                    Ok(json!(true))
-                })
+                    Ok(())
+                })?;
+                if completing {
+                    self.connections.lock().unwrap().remove(&aid);
+                    self.wake_pending();
+                }
+                Ok(json!(true))
             }
             "task_start" | "task_continue" => {
                 let out = self
@@ -400,7 +463,7 @@ impl App {
             .state
             .members
             .values()
-            .filter(|a| a.queue.iter().any(|q| q.status == "queued"))
+            .filter(|a| a.setup() == "ready" && a.queue.iter().any(|q| q.status == "queued"))
             .map(|a| a.id.clone())
             .collect::<Vec<_>>();
         for aid in ids {
@@ -422,7 +485,8 @@ fn review(args: &Value, t: &Task) -> Result<Value, String> {
 }
 fn personal_rule(file: &str, request: &Value) -> Result<Value, String> {
     use std::process::{Command, Stdio};
-    let rules = std::env::var_os("PERSONAL_RULES").map(PathBuf::from)
+    let rules = std::env::var_os("PERSONAL_RULES")
+        .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rules"));
     let script = rules.join(file);
     let mut child = Command::new(std::env::var("PERSONAL_NODE").unwrap_or_else(|_| "node".into()))
@@ -487,6 +551,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         address: endpoint.address.clone(),
         tokens: Default::default(),
         controls: Default::default(),
+        connections: Default::default(),
     };
     app.edit(|_| Ok(()))?;
     let tmp = root.join("endpoint.tmp");
@@ -503,30 +568,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|h| h.value.as_str().strip_prefix("Bearer "))
             .unwrap_or("");
         let engine = app.tokens.lock().unwrap().get(auth).cloned();
-        let result = if auth != endpoint.token && engine.is_none() {
+        let body = if auth != endpoint.token && engine.is_none() {
             Err("连接认证失败".into())
         } else {
-            let mut body = Vec::new();
-            req.as_reader()
-                .take(2_000_001)
-                .read_to_end(&mut body)
-                .map_err(|e| e.to_string())
-                .and_then(|_| {
-                    if body.len() > 2_000_000 {
-                        return Err("请求过大".into());
-                    }
-                    let v: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-                    app.api(&text(&v, "method"), &v["args"], engine.as_deref())
-                })
+            read_rpc(&mut req)
         };
-        let response = match result {
-            Ok(v) => json!({"result":v}),
-            Err(e) => json!({"error":e}),
+        let request = match body {
+            Ok(v) => v,
+            Err(e) => {
+                respond(req, Err(e));
+                continue;
+            }
         };
-        let _ = req.respond(
-            Response::from_string(response.to_string())
-                .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
-        );
+        let method = text(&request, "method");
+        if method == "connect_agent" && engine.is_none() {
+            // A CLI handshake can take seconds. Keep snapshots and active engines responsive.
+            let app = app.clone();
+            std::thread::spawn(move || respond(req, app.api(&method, &request["args"], None)));
+        } else {
+            respond(req, app.api(&method, &request["args"], engine.as_deref()));
+        }
     }
     Ok(())
+}
+
+fn read_rpc(req: &mut tiny_http::Request) -> Result<Value, String> {
+    let mut body = Vec::new();
+    req.as_reader()
+        .take(2_000_001)
+        .read_to_end(&mut body)
+        .map_err(|e| e.to_string())?;
+    if body.len() > 2_000_000 {
+        return Err("请求过大".into());
+    }
+    serde_json::from_slice(&body).map_err(|e| e.to_string())
+}
+
+fn respond(req: tiny_http::Request, result: Result<Value, String>) {
+    let response = match result {
+        Ok(v) => json!({"result":v}),
+        Err(e) => json!({"error":e}),
+    };
+    let _ = req.respond(
+        Response::from_string(response.to_string())
+            .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
+    );
 }

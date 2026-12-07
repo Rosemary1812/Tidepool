@@ -24,7 +24,6 @@
         "kernel": {
           "type": "string",
           "enum": [
-            "wuu",
             "pi",
             "codex",
             "claude",
