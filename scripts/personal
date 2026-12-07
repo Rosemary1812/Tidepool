@@ -20,6 +20,7 @@ case "$action" in
   rpc) exec target/debug/personal-daemon rpc "$@" ;;
   check) "$cli" check app/App.tsx ;;
   test) cargo test -p personal ;;
+  acp-test) cargo build -p personal; exec python3 tests/acp.py "$@" ;;
   recovery-test) cargo build -p personal; exec python3 tests/recovery.py -v ;;
   recovery-ui-test) cargo build -p personal; exec python3 tests/recovery-ui.py ;;
   avatar-test) "$cli" test app/Avatar.test.tsx "$@" ;;
@@ -31,5 +32,5 @@ case "$action" in
     nohup "$root/target/debug/personal-daemon" >>"$PERSONAL_HOME/daemon.log" 2>&1 </dev/null &
     for ((i=0;i<40;i++)); do if "$root/target/debug/personal-daemon" rpc snapshot >/dev/null 2>&1; then break; fi; sleep .1; done
     exec "$cli" run app/App.tsx --target macos "$@" ;;
-  *) echo 'Usage: scripts/personal {run|backend|rpc|check|test|ui-test|avatar-test|recovery-test|recovery-ui-test}' >&2; exit 2 ;;
+  *) echo 'Usage: scripts/personal {run|backend|rpc|check|test|ui-test|avatar-test|acp-test|recovery-test|recovery-ui-test}' >&2; exit 2 ;;
 esac

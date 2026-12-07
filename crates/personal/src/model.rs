@@ -109,7 +109,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(root: &std::path::Path) -> Self {
         let main = Member::new(Settings {
-            name: "Mushroom".into(),
+            name: "小满".into(),
             duty: "协助用户安排和跟进工作".into(),
             kernel: "wuu".into(),
             workspace: root.join("workspace").to_string_lossy().into_owned(),

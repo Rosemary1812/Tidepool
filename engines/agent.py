@@ -44,7 +44,7 @@ def pipe_reader(stream, events, source):
 @contextmanager
 def workspace_bridge():
     # The engine gets this per-turn socket, never the daemon capability.
-    with tempfile.TemporaryDirectory(prefix='spore-', dir='/tmp') as tmp:
+    with tempfile.TemporaryDirectory(prefix='tidepool-', dir='/tmp') as tmp:
         address = tmp + '/mcp'
         with socketserver.ThreadingUnixStreamServer(address, BridgeRequest) as bridge:
             bridge.activity = activity
@@ -199,7 +199,7 @@ class Adapter:
                 self.approval(method, p, lambda accept, i=rid: self.send(
                     id=i, result={'decision': 'accept' if accept else 'decline'}))
             elif rid is not None and method:
-                self.send(id=rid, error={'code': -32601, 'message': 'Unsupported Personal request'})
+                self.send(id=rid, error={'code': -32601, 'message': 'Unsupported Tidepool request'})
             elif method == 'item/agentMessage/delta':
                 self.delta(p['delta'])
             elif method == 'item/completed' and p['item']['type'] == 'agentMessage':

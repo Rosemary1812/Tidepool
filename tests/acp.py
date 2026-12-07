@@ -1,4 +1,4 @@
-"""Run the real daemon against a subprocess speaking ACP v1 and Spore MCP."""
+"""Run the real daemon against a subprocess speaking ACP v1 and Tidepool MCP."""
 import json
 import os
 from pathlib import Path
@@ -29,7 +29,7 @@ def fixture():
             bridge, = params['mcpServers']
             req = json.dumps({'jsonrpc':'2.0','id':0,'method':'tools/call','params':{'name':'agent_list','arguments':{}}})
             out = subprocess.check_output([bridge['command'], *bridge['args']], input=req+'\n', text=True)
-            assert 'Mushroom' in json.loads(out)['result']['content'][0]['text']
+            assert '小满' in json.loads(out)['result']['content'][0]['text']
             result = {'sessionId':'fixture-session','models':{'availableModels':[{'modelId':'test','name':'Test'}], 'currentModelId':'test'}}
             loaded = method == 'session/load'
         elif method == 'session/set_model':

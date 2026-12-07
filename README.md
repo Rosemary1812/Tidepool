@@ -1,6 +1,6 @@
-# Spore
+# Tidepool
 
-独立的 macOS Agent 工作空间。首次打开直接与 Mushroom 聊天。你可以说“建一个叫阿青的设计 Agent，让它列出检查相册动效的三项工作”，也可以从侧栏打开阿青，直接补充要求。点击顶部名字编辑身份；点击小球查看事项、报告和设置。在助手设置里为每位 Agent 选择内核，也可填写自定义 ACP 的名称、可执行文件和参数。
+独立的 macOS Agent 工作空间。首次打开直接与小满聊天。你可以说“建一个叫阿青的设计 Agent，让它列出检查相册动效的三项工作”，也可以从侧栏打开阿青，直接补充要求。点击顶部名字编辑身份；点击海洋吉祥物查看事项、报告和设置。在助手设置里为当前 Agent 选择 Wuu、Codex、Claude 或 Pi 内核。
 
 ## 从源码运行
 
@@ -23,7 +23,7 @@
 
 Wuu 使用本机 Codex 登录，Pi 使用自己的 RPC、提供方配置与扩展。Claude Code 使用 stream-json 和 MCP，Codex 使用 app-server 和动态工具。先在终端确认对应 CLI 能完成一次对话。
 
-以下命令使用 ACP v1 的标准输入输出。Spore 将当前工作目录及委派工具的 MCP 服务传入会话。每个命令均可用自定义 ACP 配置覆盖，参数字段填写 JSON 字符串数组，例如 `["--acp"]`。自定义程序以当前用户身份运行。使用可信的本地程序。
+以下命令使用 ACP v1 的标准输入输出。Tidepool 将当前工作目录及委派工具的 MCP 服务传入会话。每个命令均可用自定义 ACP 配置覆盖，参数字段填写 JSON 字符串数组，例如 `["--acp"]`。自定义程序以当前用户身份运行。使用可信的本地程序。
 
 | 内核 | 启动命令 | 登录或提供方配置 |
 | --- | --- | --- |
@@ -44,11 +44,11 @@ Wuu 使用本机 Codex 登录，Pi 使用自己的 RPC、提供方配置与扩�
 
 启动参数参考 [ACP Registry](https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json)、[Qoder 文档](https://docs.qoder.com/cli/acp)、[OpenCode 文档](https://opencode.ai/docs/acp/) 和 pipi 的本地启动预设。CLI 的版本、账号权限和模型额度会影响可用性。
 
-**授权。** 工具是否需要确认由 CLI 决定。Spore 显示内核发来的单次授权，拒绝或取消也会回送到原请求。只有永久授权选项时会取消。Spore 没有向 ACP 内核开放客户端文件或终端 API；CLI 本身仍按其本地权限运行。
+**授权。** 工具是否需要确认由 CLI 决定。Tidepool 显示内核发来的单次授权，拒绝或取消也会回送到原请求。只有永久授权选项时会取消。Tidepool 没有向 ACP 内核开放客户端文件或终端 API；CLI 本身仍按其本地权限运行。
 
-**模型。** 留空沿用 CLI 配置。填写 ACP 模型值时，Spore 根据会话响应使用模型配置项或模型切换接口。内核没有提供接口或拒绝该值时，聊天会显示错误。
+**模型。** 留空沿用 CLI 配置。填写 ACP 模型值时，Tidepool 根据会话响应使用模型配置项或模型切换接口。内核没有提供接口或拒绝该值时，聊天会显示错误。
 
-**恢复。** 每个 Agent 单独绑定原生会话。重启后优先使用内核声明的 load 或 resume。两者都未声明时，每回合新建会话，只传入最近已完成对话的至多 16,000 个字符。原生恢复失败会显示错误。Spore 自身保存身份、事项、审阅和聊天记录。断连后执行结果不明的输入需要核查。
+**恢复。** 每个 Agent 单独绑定原生会话。重启后优先使用内核声明的 load 或 resume。两者都未声明时，每回合新建会话，只传入最近已完成对话的至多 16,000 个字符。原生恢复失败会显示错误。Tidepool 自身保存身份、事项、审阅和聊天记录。断连后执行结果不明的输入需要核查。
 
 ## 验证
 
@@ -56,8 +56,8 @@ Wuu 使用本机 Codex 登录，Pi 使用自己的 RPC、提供方配置与扩�
 ./scripts/personal check
 ./scripts/personal test
 ./scripts/personal avatar-test
-python3 tests/acp.py
-python3 tests/acp.py --ui
+./scripts/personal acp-test
+./scripts/personal acp-test --ui
 python3 tests/agent_workspace.py --primary wuu --worker codex
 python3 tests/agent_handoff.py
 python3 tests/agent_chain.py

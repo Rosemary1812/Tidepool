@@ -27,7 +27,7 @@ def main():
         rpc("settings", **{**m["settings"], "workspace":str(project)})
         designer = rpc("agent_create", name="阿青", duty="把资料核验委派给开发 Agent 并汇报其验证结果", kernel="wuu")
         developer = rpc("agent_create", name="开发", duty="读取指定项目文件并报告内容", kernel="codex")
-        parent = rpc("task_start", target_id=designer["id"], title="核验资料", goal="请把读取 answer.txt 的任务委派给已有的开发 Agent。收到开发 Agent 报告后审阅并把文件中原样的验证字符串交回Mushroom。")["id"]
+        parent = rpc("task_start", target_id=designer["id"], title="核验资料", goal="请把读取 answer.txt 的任务委派给已有的开发 Agent。收到开发 Agent 报告后审阅并把文件中原样的验证字符串交回小满。")["id"]
         def done():
             main_view = rpc("snapshot")
             task = next(t for t in main_view["tasks"] if t["id"] == parent)

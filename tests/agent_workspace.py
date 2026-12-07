@@ -47,7 +47,7 @@ def main():
                 _, _, detail = approval["detail"].partition("\n")
                 call = json.loads(detail) if detail else {}
                 rule = call.get("_meta", {}).get("cognition.ai/permissionRule", "")
-                if rule in {"mcp__spore__" + tool for tool in (
+                if rule in {"mcp__tidepool__" + tool for tool in (
                     "agent_create", "agent_list", "task_start", "task_review", "task_read"
                 )}:
                     rpc("approval", agentId=agent, id=approval["id"], decision="accept")
@@ -63,7 +63,7 @@ def main():
         try:
             view = rpc("snapshot")
             agent = view["main_agent_id"]
-            assert view["settings"]["name"] == "Mushroom" and len(view["agents"]) == 1
+            assert view["settings"]["name"] == "小满" and len(view["agents"]) == 1
             folder = home / "test-project"
             folder.mkdir()
             rpc("settings", **{**view["settings"], "kernel": args.primary, "workspace": str(folder)}, agentId=agent)

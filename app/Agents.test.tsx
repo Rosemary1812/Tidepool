@@ -2,17 +2,17 @@ import { expect, open, test } from "nsh/test";
 
 test("agents keep their own composer and selected identity", async () => {
   const app = await open("./App.tsx", { platform: "macos", width: 1000, height: 780, reducedMotion: true });
-  await app.waitFor("id:agent-Mushroom");
+  await app.waitFor("id:agent-小满");
   await app.waitFor("id:agent-阿青");
   await app.clear("id:composer");
-  await app.type("id:composer", "Mushroom的待发消息");
+  await app.type("id:composer", "小满的待发消息");
   await app.press("id:agent-阿青");
   await app.waitFor("给阿青发消息");
   await app.clear("id:composer");
   await app.type("id:composer", "阿青的待发消息");
-  await app.press("id:agent-Mushroom");
-  await app.waitFor("给Mushroom发消息");
-  expect(app.value("id:composer")).toBe("Mushroom的待发消息");
+  await app.press("id:agent-小满");
+  await app.waitFor("给小满发消息");
+  expect(app.value("id:composer")).toBe("小满的待发消息");
   await app.press("id:agent-阿青");
   await app.waitFor("给阿青发消息");
   expect(app.value("id:composer")).toBe("阿青的待发消息");

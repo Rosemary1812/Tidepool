@@ -1,4 +1,4 @@
-"""ACP v1 stdio client for one Spore turn."""
+"""ACP v1 stdio client for one Tidepool turn."""
 import json
 import os
 from pathlib import Path
@@ -111,12 +111,12 @@ class AcpTurn:
         adapter = self.adapter
         adapter.start(adapter.args)
         init = self.request('initialize', {'protocolVersion': 1, 'clientCapabilities': {},
-                                          'clientInfo': {'name': 'spore', 'version': '1'}})
+                                          'clientInfo': {'name': 'tidepool', 'version': '1'}})
         if init.get('protocolVersion') != 1:
             raise ValueError('需要 ACP v1')
         self.auth = [a.get('name', a['id']) for a in init.get('authMethods', [])]
         config = {'cwd': os.getcwd(), 'mcpServers': [{
-            'name': 'spore', 'command': sys.executable, 'args': [
+            'name': 'tidepool', 'command': sys.executable, 'args': [
                 str(Path(__file__).with_name('workspace_tools.py').resolve()), address], 'env': []}]}
         state = json.loads(adapter.state.read_text()) if adapter.state.exists() else {}
         session = state.get('session')
