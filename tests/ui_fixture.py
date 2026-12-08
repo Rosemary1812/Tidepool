@@ -30,7 +30,7 @@ def rpc(method, args):
     return json.loads(subprocess.check_output([binary,'rpc',method,json.dumps(args)],env=env))
 proc = boot()
 main = rpc('snapshot',{})['main_agent_id']
-worker = rpc('agent_create',dict(name='阿青',duty='负责相册体验',kernel='codex'))['id']
+worker = str(uuid.uuid4())
 rpc('daemon_exit',{})
 proc.wait(timeout=10)
 with sqlite3.connect(home/'personal.sqlite') as db:
@@ -38,6 +38,12 @@ with sqlite3.connect(home/'personal.sqlite') as db:
     member = data['members'][main]
     messages[-1].update(related_agent_id=worker, related_task_id='task-6')
     messages.append(dict(id='quoted-followup', role='user', text='先看第二项。', reply_to='assistant-17', status='sent', at='2026-11-29T10:01:00Z'))
+    # Seed the two ready assistants directly, keeping this UI fixture independent of installed CLIs.
+    member['settings'].update(name='小满', kernel='codex')
+    worker_member = json.loads(json.dumps(member))
+    worker_member.update(id=worker, session=str(uuid.uuid4()))
+    worker_member['settings'].update(name='阿青', duty='负责相册体验')
+    data['members'][worker] = worker_member
     member['messages'] = messages
     member['settings']['workspace'] = str(workspace)
     for task in tasks:

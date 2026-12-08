@@ -37,7 +37,7 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await app.waitFor("id:settings-panel");
     expect(app.shows("Pi 程序路径")).toBe(false);
     await app.press("模型与连接设置 ›");
-    await app.press("pi");
+    await app.press("Pi");
     expect(app.shows("Pi 程序路径")).toBe(true);
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:settings-panel"));

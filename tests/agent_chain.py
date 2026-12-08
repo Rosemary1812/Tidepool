@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import uuid
 
-from agent_workspace import DAEMON, ROOT, until
+from agent_workspace import DAEMON, ROOT, connect_assistant, until
 
 
 def main():
@@ -24,8 +24,8 @@ def main():
         project.mkdir()
         marker = uuid.uuid4().hex
         (project / "answer.txt").write_text(marker)
-        rpc("settings", **{**m["settings"], "workspace":str(project)})
-        designer = rpc("agent_create", name="阿青", duty="把资料核验委派给开发 Agent 并汇报其验证结果", kernel="wuu")
+        connect_assistant(rpc, {**m["settings"], "kernel":"codex", "workspace":str(project)}, "小满")
+        designer = rpc("agent_create", name="阿青", duty="把资料核验委派给开发 Agent 并汇报其验证结果", kernel="claude")
         developer = rpc("agent_create", name="开发", duty="读取指定项目文件并报告内容", kernel="codex")
         parent = rpc("task_start", target_id=designer["id"], title="核验资料", goal="请把读取 answer.txt 的任务委派给已有的开发 Agent。收到开发 Agent 报告后审阅并把文件中原样的验证字符串交回小满。")["id"]
         def done():

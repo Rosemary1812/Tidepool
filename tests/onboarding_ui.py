@@ -1,0 +1,59 @@
+"""Drive the native UI bridge with isolated databases and a local ACP subprocess."""
+import json
+import os
+from pathlib import Path
+import shlex
+import sqlite3
+import subprocess
+import sys
+import tempfile
+
+from agent_workspace import DAEMON, ROOT, until
+
+
+def run(case):
+    with tempfile.TemporaryDirectory() as folder:
+        home = Path(folder)
+        fixture = home / 'devin'
+        fixture.write_text('#!/bin/sh\nexec ' + shlex.join([
+            sys.executable, str(ROOT / 'tests/acp.py'), 'fixture', 'devin',
+        ]) + ' "$@"\n')
+        fixture.chmod(0o700)
+        env = dict(os.environ, PERSONAL_HOME=folder, PATH=folder + os.pathsep + os.environ['PATH'])
+        def start():
+            (home / 'endpoint.json').unlink(missing_ok=True)
+            proc = subprocess.Popen([DAEMON], env=env)
+            until(lambda: (home / 'endpoint.json').is_file(), 'daemon startup', 10)
+            return proc
+        def rpc(method):
+            return json.loads(subprocess.check_output([DAEMON, 'rpc', method], env=env))
+
+        proc = start()
+        try:
+            if case == 'migration':
+                member_id = rpc('snapshot')['main_agent_id']
+                rpc('daemon_exit')
+                proc.wait(timeout=10)
+                with sqlite3.connect(home / 'personal.sqlite') as db:
+                    state = json.loads(db.execute('SELECT body FROM agents_workspace WHERE id=1').fetchone()[0])
+                    member = state['members'][member_id]
+                    member['settings'].update(kernel='wuu', name='小岚')
+                    member['messages'].append(dict(id='old', role='user', text='之前的对话', reply_to='',
+                                                   status='sent', at='2026-12-01T00:00:00Z'))
+                    db.execute('UPDATE agents_workspace SET body=? WHERE id=1', (json.dumps(state),))
+                proc = start()
+            cli = os.environ.get('NSH_BIN', '/Users/lulingxi/Coding/ContactSheet/toolchain/nsh/target/debug/nsh')
+            subprocess.run([cli, 'test', 'app/AgentSetup.test.tsx', '--filter', case, *sys.argv[1:]],
+                           cwd=ROOT, env=env, check=True)
+            view = rpc('snapshot')
+            assert view['setup'] == 'ready' and view['settings']['kernel'] == 'devin'
+            assert view['settings']['name'] == ('潮声' if case == 'new assistant' else '小岚')
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=10)
+
+
+if __name__ == '__main__':
+    run('new assistant')
+    run('migration')

@@ -58,17 +58,35 @@ pub struct Memory {
     pub text: String,
     pub source: String,
 }
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Settings {
     pub kernel: String,
     pub duty: String,
     pub name: String,
     pub workspace: String,
+    #[serde(default)]
+    pub acp_command: String,
+    #[serde(default)]
+    pub acp_name: String,
+    #[serde(default)]
+    pub acp_args: Vec<String>,
+    #[serde(default)]
+    pub acp_model: String,
     pub pi_path: String,
     pub codex_path: String,
     pub provider: String,
     pub model: String,
+}
+impl Settings {
+    pub fn validate_acp(&self) -> Result<(), String> {
+        if self.kernel == "custom"
+            && (self.acp_name.trim().is_empty() || self.acp_command.trim().is_empty())
+        {
+            return Err("请填写自定义 ACP 的名称和可执行文件".into());
+        }
+        Ok(())
+    }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
@@ -83,6 +101,7 @@ pub struct Agent {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Snapshot {
+    pub setup: String,
     pub agents: Vec<Agent>,
     pub main_agent_id: String,
     pub selected_agent_id: String,

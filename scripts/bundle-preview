@@ -16,7 +16,16 @@ cp "$host" "$app/Contents/MacOS/Tidepool"
 rm -f "$app/Contents/MacOS/PersonalHost"
 cp target/debug/personal-daemon "$app/Contents/MacOS/personal-daemon"
 cp -R build/ui/. "$app/Contents/Resources/nsh/"
-cp extensions/coordinator.mjs scripts/codex-access.py "$app/Contents/Resources/"
+resources="$app/Contents/Resources"
+mkdir -p "$resources/extensions" "$resources/engines"
+cp extensions/coordinator.mjs extensions/tools.json "$resources/extensions/"
+cp engines/agent.py engines/acp.py engines/connection.py engines/workspace_tools.py "$resources/engines/"
+# Older incremental builds bundled the removed runtime in these locations.
+rm -rf "$resources/wuu"
+rm -f "$resources/personal-wuu"
+mkdir -p "$resources/rules"
+cp rules/*.mjs rules/LICENSE "$resources/rules/"
+cp scripts/codex-access.py "$resources/"
 python3 - "$app" <<'PY'
 import json,plistlib,sys,pathlib
 p=pathlib.Path(sys.argv[1])/'Contents/Info.plist'
