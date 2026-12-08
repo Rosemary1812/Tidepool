@@ -2,6 +2,7 @@
 """Translate a single Pi-style coordinator turn to a native external agent."""
 from contextlib import contextmanager
 import json
+import hashlib
 import os
 from pathlib import Path
 import queue
@@ -70,6 +71,7 @@ class Adapter:
         binding = str(uuid.UUID(os.environ['PERSONAL_AGENT_SESSION']))
         self.state = directory / (self.kernel + '-' + binding + '.json')
         self.binding = binding
+        self.tool_schema = hashlib.sha256(json.dumps(schema(), sort_keys=True).encode()).hexdigest()
         self.events = queue.Queue()
         self.proc = None
         self.approvals = {}
@@ -103,7 +105,7 @@ class Adapter:
 
     def save(self, native, **fields):
         tmp = self.state.with_suffix('.tmp')
-        tmp.write_text(json.dumps({'session': native, **fields}))
+        tmp.write_text(json.dumps({'session': native, 'tool_schema': self.tool_schema, **fields}))
         tmp.replace(self.state)
 
     def send(self, **message):
@@ -169,8 +171,9 @@ class Adapter:
                 options = {'cwd': os.getcwd(), 'approvalPolicy': 'on-request',
                            'approvalsReviewer': 'user', 'sandbox': 'workspace-write',
                            'developerInstructions': system}
-                if self.state.exists():
-                    options['threadId'] = json.loads(self.state.read_text())['session']
+                saved = json.loads(self.state.read_text()) if self.state.exists() else {}
+                if saved.get('tool_schema') == self.tool_schema:
+                    options['threadId'] = saved['session']
                     self.send(id='thread', method='thread/resume', params=options)
                 else:
                     options['dynamicTools'] = [dict(tool, type='function') for tool in schema()]
