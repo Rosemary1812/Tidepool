@@ -6,7 +6,6 @@ export CARGO_HOME="${PERSONAL_CARGO_HOME:-/Users/lulingxi/Coding/ContactSheet/.t
 export RUSTUP_HOME="${PERSONAL_RUSTUP_HOME:-/Users/lulingxi/Coding/ContactSheet/.tools/rustup}"
 export PATH="$CARGO_HOME/bin:$PATH" RUSTUP_TOOLCHAIN=stable MACOSX_DEPLOYMENT_TARGET=14.0
 cli="${NSH_BIN:-/Users/lulingxi/Coding/ContactSheet/toolchain/nsh/target/debug/nsh}"
-"$root/wuu/build.sh"
 cargo build -p personal
 "$cli" build app/App.tsx -o build/ui
 cargo build --manifest-path app/.nsh/rust/Cargo.toml -p nsh-app-personal-native-macos-app --target-dir app/target
@@ -17,11 +16,16 @@ cp "$host" "$app/Contents/MacOS/Tidepool"
 rm -f "$app/Contents/MacOS/PersonalHost"
 cp target/debug/personal-daemon "$app/Contents/MacOS/personal-daemon"
 cp -R build/ui/. "$app/Contents/Resources/nsh/"
-cp extensions/coordinator.mjs extensions/tools.json scripts/codex-access.py "$app/Contents/Resources/"
-mkdir -p "$app/Contents/Resources/engines" "$app/Contents/Resources/extensions"
-cp engines/agent.py engines/workspace_tools.py "$app/Contents/Resources/engines/"
-cp extensions/tools.json "$app/Contents/Resources/extensions/"
-cp wuu/bin/personal-wuu "$app/Contents/Resources/"
+resources="$app/Contents/Resources"
+mkdir -p "$resources/extensions" "$resources/engines"
+cp extensions/coordinator.mjs extensions/tools.json "$resources/extensions/"
+cp engines/agent.py engines/acp.py engines/connection.py engines/workspace_tools.py "$resources/engines/"
+# Older incremental builds bundled the removed runtime in these locations.
+rm -rf "$resources/wuu"
+rm -f "$resources/personal-wuu"
+mkdir -p "$resources/rules"
+cp rules/*.mjs rules/LICENSE "$resources/rules/"
+cp scripts/codex-access.py "$resources/"
 python3 - "$app" <<'PY'
 import json,plistlib,sys,pathlib
 p=pathlib.Path(sys.argv[1])/'Contents/Info.plist'

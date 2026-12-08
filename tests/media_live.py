@@ -1,10 +1,10 @@
-"""Real Wuu/Codex/Pi/Claude presentation turn, isolated from user data.
-Run after building the daemon and selected engine: python3 tests/media_live.py wuu.
+"""Real local agent presentation turn, isolated from user data.
+Run after building the daemon: python3 tests/media_live.py codex.
 Uses the selected engine's existing login and normal model quota.
 """
 import base64, json, os, pathlib, subprocess, sys, time, uuid, wave
 ROOT=pathlib.Path(__file__).resolve().parent.parent
-kernel=sys.argv[1] if len(sys.argv)>1 else 'wuu'
+kernel=sys.argv[1] if len(sys.argv)>1 else 'codex'
 home=ROOT/'.local'/('media-live-'+kernel+'-'+time.strftime('%Y%m%d-%H%M%S'));home.mkdir(parents=True)
 source=home/'sample.gif';source.write_bytes(base64.b64decode('R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAIBRAA7'))
 with wave.open(str(home/'sample.wav'),'wb') as audio:
@@ -24,7 +24,8 @@ def rpc(method,args={}):
 process=boot()
 try:
  snapshot=rpc('snapshot');settings=snapshot['settings'];settings.update(kernel=kernel,workspace=str(home))
- rpc('settings',settings)
+ proof=rpc('connect_agent',settings)
+ rpc('complete_setup',{**settings,'name':'Media test','connection':proof})
  rpc('chat',{'id':str(uuid.uuid4()),'text':'请实际调用 present_files，一次展示工作目录的 sample.gif、sample.wav、report.txt，caption 为 MEDIA_LIVE_OK。只调用一次，然后用一句话结束。'})
  deadline=time.monotonic()+150
  while time.monotonic()<deadline:

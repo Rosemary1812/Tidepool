@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import uuid
 
-from agent_workspace import DAEMON, ROOT, until
+from agent_workspace import DAEMON, ROOT, connect_assistant, until
 
 
 def main():
@@ -24,8 +24,8 @@ def main():
         cfg = original["settings"]
         workspace = home / "project"
         workspace.mkdir()
-        cfg.update(name="小满同学", workspace=str(workspace))
-        rpc("settings", agentId=main_id, **cfg)
+        cfg.update(name="小满同学", kernel="codex", workspace=str(workspace))
+        connect_assistant(rpc, cfg, "小满同学")
         rpc("chat", agentId=main_id, id=str(uuid.uuid4()), text="请用记忆工具记住这条偏好：偏好薄荷绿。原话请如实记录。")
         until(lambda: rpc("snapshot")["main_status"] == "idle" and rpc("snapshot")["memories"], "source-backed memory saved")
         member = rpc("agent_create", agentId=main_id, name="阿青", duty="核验资料", kernel="codex")

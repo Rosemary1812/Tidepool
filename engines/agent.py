@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Translate a single Pi-style coordinator turn to a native external agent."""
+from contextlib import contextmanager
 import json
 import hashlib
 import os
@@ -13,6 +14,9 @@ import sys
 import tempfile
 import threading
 import uuid
+import time
+
+import acp
 
 from workspace_tools import BridgeRequest, instructions, invoke, schema
 
@@ -38,6 +42,20 @@ def pipe_reader(stream, events, source):
         events.put((source, None))
 
 
+@contextmanager
+def workspace_bridge():
+    # The engine gets this per-turn socket, never the daemon capability.
+    with tempfile.TemporaryDirectory(prefix='tidepool-', dir='/tmp') as tmp:
+        address = tmp + '/mcp'
+        with socketserver.ThreadingUnixStreamServer(address, BridgeRequest) as bridge:
+            bridge.activity = activity
+            threading.Thread(target=bridge.serve_forever, daemon=True).start()
+            try:
+                yield address
+            finally:
+                bridge.shutdown()
+
+
 class LostConnection(Exception):
     """The native engine disappeared before reporting a final outcome."""
 
@@ -46,6 +64,8 @@ class Adapter:
     def __init__(self):
         self.kernel = os.environ['PERSONAL_KERNEL']
         self.binary = os.environ.get('PERSONAL_' + self.kernel.upper()) or self.kernel
+        if self.kernel in acp.PRESETS or self.kernel == 'custom':
+            self.binary, *self.args = acp.command(self.kernel)
         directory = Path(os.environ['PERSONAL_AGENT_DIR'])
         directory.mkdir(exist_ok=True, parents=True)
         binding = str(uuid.UUID(os.environ['PERSONAL_AGENT_SESSION']))
@@ -69,7 +89,10 @@ class Adapter:
     def close(self):
         if self.proc:
             if self.proc.stdin:
-                self.proc.stdin.close()
+                try:
+                    self.proc.stdin.close()
+                except BrokenPipeError:
+                    pass
             try:
                 os.killpg(self.proc.pid, signal.SIGTERM)
             except ProcessLookupError:
@@ -80,9 +103,9 @@ class Adapter:
                 os.killpg(self.proc.pid, signal.SIGKILL)
                 self.proc.wait()
 
-    def save(self, native):
+    def save(self, native, **fields):
         tmp = self.state.with_suffix('.tmp')
-        tmp.write_text(json.dumps({'session': native, 'tool_schema': self.tool_schema}))
+        tmp.write_text(json.dumps({'session': native, 'tool_schema': self.tool_schema, **fields}))
         tmp.replace(self.state)
 
     def send(self, **message):
@@ -95,13 +118,18 @@ class Adapter:
         emit('extension_ui_request', id=key, method='confirm', title=method,
              message=method + '\n' + json.dumps(detail, ensure_ascii=False))
 
-    def receive(self):
+    def receive(self, deadline=None):
         while True:
-            source, msg = self.events.get()
+            try:
+                source, msg = self.events.get(timeout=max(0, deadline-time.monotonic()) if deadline else None)
+            except queue.Empty:
+                raise TimeoutError('ACP 连接超时')
             if source == 'failure':
                 raise LostConnection(msg)
             if source == 'cli':
                 if msg is None:
+                    if deadline is not None:
+                        raise RuntimeError(f'{self.binary} 在 ACP 握手或会话配置期间退出，请检查启动参数及 engine.log')
                     raise LostConnection('引擎连接中断，执行状态待核查')
                 return msg
             if msg is None:
@@ -189,57 +217,49 @@ class Adapter:
                 return
 
     def claude(self, message, system):
-        # The CLI receives a private, per-turn broker socket, never the daemon capability.
-        with tempfile.TemporaryDirectory(prefix='personal-claude-', dir='/tmp') as tmp:
-            address = tmp + '/mcp'
-            with socketserver.ThreadingUnixStreamServer(address, BridgeRequest) as bridge:
-                bridge.activity = activity
-                threading.Thread(target=bridge.serve_forever, daemon=True).start()
-                mcp = {'mcpServers': {'personal': {'command': sys.executable, 'args': [
-                    str(Path(__file__).with_name('workspace_tools.py').resolve()), address]}}}
-                args = ['-p', '--verbose', '--input-format', 'stream-json', '--output-format',
-                        'stream-json', '--include-partial-messages', '--permission-prompts', 'host',
-                        '--permission-prompt-tool', 'stdio',
-                        '--append-system-prompt', system, '--strict-mcp-config', '--mcp-config',
-                        json.dumps(mcp), '--allowedTools',
-                        ','.join('mcp__personal__' + t['name'] for t in schema())]
-                args += ['--resume' if self.state.exists() else '--session-id', self.binding]
-                self.start(args)
-                self.send(type='user', session_id=self.binding,
-                          message={'role': 'user', 'content': message}, parent_tool_use_id=None)
-                try:
-                    while True:
-                        msg = self.receive()
-                        if msg is None:
-                            return
-                        kind = msg['type']
-                        if kind == 'stream_event':
-                            delta = msg['event'].get('delta', {})
-                            if delta.get('type') == 'text_delta':
-                                self.delta(delta['text'])
-                        elif kind == 'control_request':
-                            detail = msg['request']
-                            rid = msg['request_id']
-                            if detail.get('subtype') == 'can_use_tool':
-                                def answer(accept, i=rid, data=detail):
-                                    response = ({'behavior':'allow','updatedInput':data['input']}
-                                                if accept else {'behavior':'deny','message':'用户拒绝'})
-                                    self.send(type='control_response', response={
-                                        'subtype':'success','request_id':i,'response':response})
-                                self.approval(detail['tool_name'], detail['input'], answer)
-                            else:
-                                self.send(type='control_response', response={
-                                    'subtype':'error', 'request_id':rid, 'error':'Unsupported request'})
-                        elif kind == 'assistant':
-                            self.save(self.binding)
-                        elif kind == 'result':
-                            if msg.get('is_error') or msg.get('subtype') != 'success':
-                                raise RuntimeError(str(msg.get('result') or msg.get('errors') or msg['subtype']))
-                            self.text = msg.get('result') or self.text
-                            self.save(self.binding)
-                            return
-                finally:
-                    bridge.shutdown()
+        with workspace_bridge() as address:
+            mcp = {'mcpServers': {'personal': {'command': sys.executable, 'args': [
+                str(Path(__file__).with_name('workspace_tools.py').resolve()), address]}}}
+            args = ['-p', '--verbose', '--input-format', 'stream-json', '--output-format',
+                    'stream-json', '--include-partial-messages', '--permission-prompts', 'host',
+                    '--permission-prompt-tool', 'stdio',
+                    '--append-system-prompt', system, '--strict-mcp-config', '--mcp-config',
+                    json.dumps(mcp), '--allowedTools',
+                    ','.join('mcp__personal__' + t['name'] for t in schema())]
+            args += ['--resume' if self.state.exists() else '--session-id', self.binding]
+            self.start(args)
+            self.send(type='user', session_id=self.binding,
+                      message={'role': 'user', 'content': message}, parent_tool_use_id=None)
+            while True:
+                msg = self.receive()
+                if msg is None:
+                    return
+                kind = msg['type']
+                if kind == 'stream_event':
+                    delta = msg['event'].get('delta', {})
+                    if delta.get('type') == 'text_delta':
+                        self.delta(delta['text'])
+                elif kind == 'control_request':
+                    detail = msg['request']
+                    rid = msg['request_id']
+                    if detail.get('subtype') == 'can_use_tool':
+                        def answer(accept, i=rid, data=detail):
+                            response = ({'behavior':'allow','updatedInput':data['input']}
+                                        if accept else {'behavior':'deny','message':'用户拒绝'})
+                            self.send(type='control_response', response={
+                                'subtype':'success','request_id':i,'response':response})
+                        self.approval(detail['tool_name'], detail['input'], answer)
+                    else:
+                        self.send(type='control_response', response={
+                            'subtype':'error', 'request_id':rid, 'error':'Unsupported request'})
+                elif kind == 'assistant':
+                    self.save(self.binding)
+                elif kind == 'result':
+                    if msg.get('is_error') or msg.get('subtype') != 'success':
+                        raise RuntimeError(str(msg.get('result') or msg.get('errors') or msg['subtype']))
+                    self.text = msg.get('result') or self.text
+                    self.save(self.binding)
+                    return
 
     def run(self):
         # A fresh wrapper handles a single turn. The engine's durable native
@@ -269,7 +289,8 @@ class Adapter:
                     elif self.kernel == 'claude':
                         self.claude(msg['message'], system)
                     else:
-                        raise ValueError('未知外部内核')
+                        with workspace_bridge() as address:
+                            acp.AcpTurn(self).run(msg['message'], system, address)
                 except LostConnection as exc:
                     print(str(exc), file=sys.stderr, flush=True)
                     return  # EOF makes the daemon record an unknown execution.
