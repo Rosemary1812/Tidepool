@@ -37,6 +37,7 @@ with sqlite3.connect(home/'personal.sqlite') as db:
     data = json.loads(db.execute('select body from agents_workspace where id=1').fetchone()[0])
     member = data['members'][main]
     messages[-1].update(related_agent_id=worker, related_task_id='task-6')
+    messages.append(dict(id='quoted-followup', role='user', text='先看第二项。', reply_to='assistant-17', status='sent', at='2026-11-29T10:01:00Z'))
     # Seed the two ready assistants directly, keeping this UI fixture independent of installed CLIs.
     member['settings'].update(name='小满', kernel='codex')
     worker_member = json.loads(json.dumps(member))

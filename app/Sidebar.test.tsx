@@ -29,7 +29,7 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     expect(app.shows("收起侧栏")).toBe(true);
     await app.keyboard.press("mod+k");
     await app.waitFor("id:agent-search-input");
-    await app.type("id:agent-search-input", "第 18 项");
+    await app.type("id:agent-search-input", "先看第二项");
     expect(app.shows("id:search-agent-小满")).toBe(true);
     expect(app.shows("id:search-agent-阿青")).toBe(false);
     await app.press("关闭搜索");
