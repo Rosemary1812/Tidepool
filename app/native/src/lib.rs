@@ -90,6 +90,12 @@ impl Personal {
     pub async fn send(agent_id: String, id: String, text: String, reply_to: String) -> Result<(), String> {
         call("chat", json!({"agentId":agent_id,"id":id,"text":text,"replyTo":reply_to})).await
     }
+    /// Submit one explicitly confirmed GenUI action to its owning session.
+    pub async fn submit_ui(agent_id: String, ui_id: String, revision: u32, event_id: String, action: String, data: String) -> Result<(), String> {
+        if data.len() > 24 * 1024 { return Err("页面数据超过 24 KB".into()); }
+        let data: Value = serde_json::from_str(&data).map_err(|e| e.to_string())?;
+        call("ui_submit", json!({"agentId":agent_id,"ui_id":ui_id,"revision":revision,"event_id":event_id,"action":action,"data":data})).await
+    }
     /// Interrupt the coordinator and cancel its pending inputs.
     pub async fn stop(agent_id: String) -> Result<(), String> {
         call("main_stop", json!({"agentId":agent_id})).await
@@ -172,6 +178,26 @@ impl Personal {
         .await
         .map_err(|e| e.to_string())?
     }
+    /// Resolve attachment previews from a saved input draft.
+    pub async fn attachment_preview(text: String) -> Result<String, String> {
+        blocking(move || request("attachment_preview", json!({"text":text})).map(|v| v.to_string()))
+            .await.map_err(|e| e.to_string())?
+    }
+    /// Open a stored file or show it in Finder after a user action.
+    pub async fn open_media(path: String, reveal: bool) -> Result<(), String> {
+        blocking(move || {
+            let path = std::path::PathBuf::from(path).canonicalize().map_err(|e| e.to_string())?;
+            let root = personal::data_dir().canonicalize().map_err(|e| e.to_string())?;
+            if !path.starts_with(root.join("presentations")) && !path.starts_with(root.join("attachments")) {
+                return Err("文件不在附件存储中".into());
+            }
+            let mut command = std::process::Command::new("/usr/bin/open");
+            if reveal { command.arg("-R"); }
+            let status = command.arg(&path).status().map_err(|e| e.to_string())?;
+            if !status.success() { return Err("无法打开文件".into()); }
+            Ok(())
+        }).await.map_err(|e| e.to_string())?
+    }
     /// Restore a draft from the private data directory.
     pub fn draft(key: String) -> String {
         std::fs::read_to_string(personal::data_dir().join(format!("draft-{}.txt", safe_key(&key))))
@@ -203,4 +229,11 @@ fn safe_key(key: &str) -> String {
 #[native_module("personal/native")]
 fn native(registry: &mut Registry) {
     registry.module::<Personal>();
+}
+
+#[cfg(target_os = "macos")]
+mod genui;
+#[native_components(macos)]
+fn components(components: &nsh_platform_macos::Components) {
+    genui::register(components);
 }

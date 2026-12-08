@@ -11,7 +11,19 @@ use std::{
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
+pub struct Presentation {
+    pub id: String,
+    pub kind: String,
+    pub version: u32,
+    pub agent_id: String,
+    pub session: String,
+    pub data: String,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Message {
+    #[serde(default)]
+    pub content: Vec<Presentation>,
     #[serde(default)]
     pub related_agent_id: String,
     #[serde(default)]
