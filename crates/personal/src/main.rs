@@ -120,6 +120,7 @@ impl App {
                     | "task_stop"
                     | "memory_list"
                     | "memory_save"
+                    | "memory_read"
                     | "memory_update"
                     | "present_files"
                     | "present_ui"
@@ -141,7 +142,7 @@ impl App {
                     documents::load(&self.root, db.state.member(&aid)?)?
                 };
                 Ok(
-                    json!({"agent_documents":{"profile": documents.profile, "memory": documents.memory},"agent_id":aid,"name":s.settings.name,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
+                    json!({"agent_documents":{"profile": documents.profile, "memory": documents.memory, "memory_revision":documents.memory_revision},"agent_id":aid,"name":s.settings.name,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
                 )
             }
             "agent_list" => Ok(json!(snapshot()?.agents)),
@@ -422,11 +423,16 @@ impl App {
                 self.wake(&aid);
                 Ok(json!(true))
             }
+            "memory_read" => {
+                let db = self.db.lock().unwrap();
+                let docs = documents::load(&self.root, db.state.member(&aid)?)?;
+                Ok(json!({"content":docs.memory,"revision":docs.memory_revision}))
+            }
             "memory_update" => {
-                let expected = args["expected"].as_str().ok_or("缺少当前记忆文档")?;
+                let revision = args["revision"].as_str().ok_or("请先调用 memory_read 获取当前 revision")?;
                 let content = args["content"].as_str().ok_or("缺少新的记忆文档")?;
                 let db = self.db.lock().unwrap();
-                documents::update_memory(&self.root, db.state.member(&aid)?, expected, content)?;
+                documents::update_memory(&self.root, db.state.member(&aid)?, revision, content)?;
                 Ok(json!(true))
             }
             "memory_list" => Ok(json!(snapshot()?.memories)),

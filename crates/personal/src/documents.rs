@@ -1,27 +1,15 @@
+mod file;
 use super::*;
 use std::path::Path;
 
 const DOCUMENT_LIMIT: usize = 64 * 1024;
 const OVERSIZED: &str = "文档超过 64 KiB，本轮已省略。请在本机缩短原文件后重试。";
 
-fn read_document(path: &Path) -> Result<Option<String>, String> {
-    let read = || -> std::io::Result<Option<String>> {
-        let mut bytes = Vec::new();
-        File::open(path)?.take((DOCUMENT_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
-        if bytes.len() > DOCUMENT_LIMIT {
-            return Ok(None);
-        }
-        String::from_utf8(bytes).map(Some)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-    };
-    read().map_err(|e| format!("读取 {} 失败：{e}", path.display()))
-}
-
 /// Documents belong to an Agent identity, never to a model session or kernel.
 pub struct Documents {
     pub profile: String,
     pub memory: String,
-    pub memory_oversized: bool,
+    pub memory_revision: Option<String>,
 }
 
 pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
@@ -41,55 +29,84 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
     }
     let profile_marker = dir.join(".profile-initialized");
     if !profile_marker.exists() {
-        initialize(&profile, &format!("# Agent 身份\n\n<!-- tidepool-name:start -->\n{}\n<!-- tidepool-name:end -->\n", member.settings.name))?;
+        initialize(
+            &profile,
+            &format!(
+                "# Agent 身份\n\n<!-- tidepool-name:start -->\n{}\n<!-- tidepool-name:end -->\n",
+                member.settings.name
+            ),
+        )?;
         initialize(&profile_marker, "1\n")?;
     }
-    let mut profile_content = read_document(&profile)?.unwrap_or_else(|| OVERSIZED.into());
+    let original_profile = file::read(&profile)?;
+    let mut profile_content = original_profile
+        .content
+        .clone()
+        .unwrap_or_else(|| OVERSIZED.into());
     let start = "<!-- tidepool-name:start -->\n";
     let end = "\n<!-- tidepool-name:end -->";
     if let Some(begin) = profile_content.find(start).map(|n| n + start.len()) {
         if let Some(finish) = profile_content[begin..].find(end).map(|n| n + begin) {
             if profile_content[begin..finish] != member.settings.name {
                 profile_content.replace_range(begin..finish, &member.settings.name);
-                replace(&profile, &profile_content)?;
+                file::replace(&profile, &original_profile, &profile_content)?;
             }
         }
     }
-    let memory_content = read_document(&memory)?;
+    let memory_content = file::read(&memory)?;
+    let generation = dir.join(".memory-generation");
+    if !generation.exists() {
+        initialize(&generation, &id())?;
+    }
+    let epoch = fs::read_to_string(&generation).map_err(|e| e.to_string())?;
     Ok(Documents {
         profile: profile_content,
-        memory_oversized: memory_content.is_none(),
-        memory: memory_content.unwrap_or_else(|| OVERSIZED.into()),
+        memory_revision: memory_content
+            .content
+            .as_ref()
+            .map(|_| format!("{epoch}:{}", memory_content.version)),
+        memory: memory_content.content.unwrap_or_else(|| OVERSIZED.into()),
     })
 }
 
-pub fn update_memory(root: &Path, member: &Member, expected: &str, content: &str) -> Result<(), String> {
-    if content.len() > DOCUMENT_LIMIT { return Err("记忆文档不能超过 64 KiB".into()); }
-    let current = load(root, member)?;
-    if current.memory_oversized { return Err(OVERSIZED.into()); }
-    if current.memory != expected { return Err("记忆文档已改变，请重新读取后再修改".into()); }
-    replace(&root.join("agents").join(&member.id).join("MEMORY.md"), content)
-}
-
-fn replace(path: &Path, content: &str) -> Result<(), String> {
-    let tmp = path.with_file_name(format!(".document-{}.tmp", id()));
-    initialize(&tmp, content)?;
-    if let Err(e) = fs::rename(&tmp, path) {
-        let _ = fs::remove_file(&tmp);
-        return Err(e.to_string());
+pub fn update_memory(
+    root: &Path,
+    member: &Member,
+    revision: &str,
+    content: &str,
+) -> Result<(), String> {
+    if content.len() > DOCUMENT_LIMIT {
+        return Err("记忆文档不能超过 64 KiB".into());
     }
-    Ok(())
+    let dir = root.join("agents").join(&member.id);
+    let generation = dir.join(".memory-generation");
+    let epoch = fs::read_to_string(&generation).map_err(|_| "请先用 memory_read 获取记忆版本")?;
+    let memory = dir.join("MEMORY.md");
+    let before = file::read(&memory)?;
+    if before.content.is_none() {
+        return Err(OVERSIZED.into());
+    }
+    if revision != format!("{epoch}:{}", before.version) {
+        return Err("记忆版本已经改变，请调用 memory_read 后重新修改".into());
+    }
+    // Invalidate the old request durably before exchanging data. A failed operation or crash
+    // may require a fresh read, but can never make a pre-forgetting request current again.
+    let tmp = dir.join(format!(".generation-{}.tmp", id()));
+    file::write_new(&tmp, &id()).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &generation).map_err(|e| e.to_string())?;
+    file::sync_parent(&generation).map_err(|e| e.to_string())?;
+    file::replace(&memory, &before, content)
 }
 
 fn initialize(path: &Path, content: &str) -> Result<(), String> {
-    if path.exists() { return Ok(()); }
+    if path.exists() {
+        return Ok(());
+    }
     let tmp = path.with_file_name(format!(".initial-{}.tmp", id()));
     let result = (|| {
-        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(|e| e.to_string())?;
-        file.write_all(content.as_bytes()).map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
+        file::write_new(&tmp, content).map_err(|e| e.to_string())?;
         match fs::hard_link(&tmp, path) {
-            Ok(()) => Ok(()),
+            Ok(()) => file::sync_parent(path).map_err(|e| e.to_string()),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
             Err(e) => Err(e.to_string()),
         }
@@ -103,10 +120,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_replayed_add_cannot_revive_a_forgotten_fact() {
+        let root = std::env::temp_dir().join(id());
+        let member = Member::new(Settings::default());
+        let initial = load(&root, &member).unwrap();
+        let revision = initial.memory_revision.unwrap();
+        update_memory(&root, &member, &revision, "fact").unwrap();
+        let added = load(&root, &member).unwrap().memory_revision.unwrap();
+        update_memory(&root, &member, &added, &initial.memory).unwrap();
+        assert!(update_memory(&root, &member, &revision, "fact").is_err());
+        let restored = load(&root, &member).unwrap();
+        assert_eq!(restored.memory, initial.memory);
+        assert_ne!(restored.memory_revision.unwrap(), revision);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn oversized_files_are_preserved_and_do_not_block_a_turn() {
         let root = std::env::temp_dir().join(format!("tidepool-documents-{}", id()));
         let member = Member::new(Settings::default());
-        let original = load(&root, &member).unwrap().memory;
+        let original = load(&root, &member).unwrap().memory_revision.unwrap();
         let limit = "x".repeat(DOCUMENT_LIMIT);
         update_memory(&root, &member, &original, &limit).unwrap();
         assert!(update_memory(&root, &member, &limit, &(limit.clone() + "x")).is_err());
@@ -146,7 +179,7 @@ mod tests {
         member.session = id();
         assert!(load(&root, &member).unwrap().memory.contains("已修改"));
         assert!(!load(&root, &member).unwrap().memory.contains("喜欢中文"));
-        let current = load(&root, &member).unwrap().memory;
+        let current = load(&root, &member).unwrap().memory_revision.unwrap();
         update_memory(&root, &member, &current, "# 记忆\n\n- 新偏好\n").unwrap();
         assert!(update_memory(&root, &member, &current, "过时的更改").is_err());
         assert!(load(&root, &member).unwrap().memory.contains("新偏好"));
