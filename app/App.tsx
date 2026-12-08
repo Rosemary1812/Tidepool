@@ -259,8 +259,7 @@ function App() {
     }, { when: "always" });
   });
   cleanup(keymap.bind("mod+k", () => { searchOpen.set(!searchOpen()); searchQuery.set(""); }, { when: "always" }));
-  const threadOffset = createAnimatedValue(0);
-  let sourceTop: number | undefined, followThreadEnd = true;
+  let followThreadEnd = true;
   const transcriptTop = signal(116);
   const chatColumn = signal({ x: 0, width: 640 });
   const width = () => viewport().width >= 1024 ? 768 : 640;
@@ -325,13 +324,10 @@ function App() {
   }
   function closePanel() { panel.set("closed"); selected.set(""); mainInput?.focus(); }
   function closeReply() { arrivals.clear(); reply.set(null); mainInput?.focus(); }
-  async function quote(m: Message, anchor: ViewRef | undefined) {
+  async function quote(m: Message) {
     const root = byId().get(m.replyTo) ?? m, owner = agentId();
-    const origin = reduceMotion() ? undefined : await anchor?.measure();
     if (owner !== agentId()) return;
-    sourceTop = origin?.pagePosition.y;
     followThreadEnd = true;
-    threadOffset.set(0);
     panel.set("closed"); replyDraft.set(Personal.draft(root.id)); reply.set(root);
   }
   function edit(value: string, inReply = false) {
@@ -364,7 +360,7 @@ function App() {
     });
   }
   function MessageRow(p: { message: () => Message; thread?: boolean }) {
-    let anchor: ViewRef | undefined;
+    const hovered = signal(false);
     const user = () => p.message().role === "user";
     const count = () => messages().filter(m => m.replyTo === p.message().id).length;
     const source = () => p.thread ? undefined : excerpts().get(p.message().id);
@@ -374,14 +370,15 @@ function App() {
     const pending = () => !["sent", "streaming"].includes(p.message().status);
     return <View style={{ width: "100%", maxWidth: width(), alignSelf: "center", paddingHorizontal: 20, paddingVertical: 7, alignItems: user() ? "flex-end" : "flex-start" }}>
       <If when={source()}><View style={{ alignSelf: source()?.role === "user" ? "flex-end" : "flex-start", maxWidth: "88%" }}>
-        <Button ref={ref => { anchor = ref; }} testID={`quote-${p.message().id}`} accessibilityLabel="查看引用对话" onPress={() => { void quote(p.message(), anchor); }}
+        <Button testID={`quote-${p.message().id}`} accessibilityLabel="查看引用对话" onPress={() => { void quote(p.message()); }}
           style={{ borderWidth: 1, borderColor: c.line, borderRadius: 15, paddingHorizontal: 12, paddingVertical: 5 }} focusVisibleStyle={{ borderColor: c.accent }}>
           <Text style={{ fontSize: 13, lineHeight: 17, color: c.muted, numberOfLines: 2 }}>{source()?.text}</Text>
         </Button>
         <View style={{ alignSelf: source()?.role === "user" ? "flex-end" : "flex-start", width: 18, height: 11, marginHorizontal: 12, borderBottomWidth: 2, borderColor: c.line,
           ...(source()?.role === "user" ? { borderRightWidth: 2, borderBottomRightRadius: 10 } : { borderLeftWidth: 2, borderBottomLeftRadius: 10 }) }} />
       </View></If>
-      <View ref={ref => { if (!source()) anchor = ref; }} onLayout={() => {
+      <View onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} style={{ ...row, width: "100%", justifyContent: user() ? "flex-end" : "flex-start", gap: 8 }}>
+      <View onLayout={() => {
         if (!lift || started) return;
         started = true;
         if (reduceMotion()) lift.set(0);
@@ -393,16 +390,22 @@ function App() {
           </If>
         </If>
       </View>
+      <If when={!p.thread && !user()}><Button testID={`reply-${p.message().id}`} accessibilityLabel="引用回复" onPress={() => { void quote(p.message()); }}
+        style={{ width: 28, height: 28, justifyContent: "center", alignItems: "center", borderRadius: 14, opacity: hovered() ? 1 : 0 }}
+        focusVisibleStyle={{ opacity: 1, backgroundColor: c.bubble, borderWidth: 1, borderColor: c.accent }} hoverStyle={{ opacity: 1, backgroundColor: c.bubble }}>
+        <Canvas style={{ width: 16, height: 16 }} draw={ctx => { ctx.strokeStyle = c.text; ctx.lineWidth = 1.4; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); ctx.moveTo(13, 3); ctx.lineTo(13, 7); ctx.quadraticCurveTo(13, 9, 11, 9); ctx.lineTo(3, 9); ctx.moveTo(6, 6); ctx.lineTo(3, 9); ctx.lineTo(6, 12); ctx.stroke(); }} />
+      </Button></If>
+      </View>
       <Each of={p.message().content ?? []}>{content => <If when={content().kind === "ui"} else={<Media content={content()} />}><GenUI content={content} /></If>}</Each>
       <If when={p.message().relatedAgentId || p.message().relatedTaskId}><View style={row}>
         <If when={p.message().relatedAgentId}><Action label={agentName(p.message().relatedAgentId) ?? "打开 Agent"} onPress={() => openAgent(p.message().relatedAgentId)} /></If>
         <If when={p.message().relatedTaskId}><Action label="查看事项" onPress={() => { selected.set(p.message().relatedTaskId); followup.set(Personal.draft(`task-${selected()}`)); panel.set("profile"); }} /></If>
       </View></If>
-      <If when={(!p.thread && (!user() || count() > 0)) || pending()}><View style={{ ...row, gap: 6, marginTop: 5, paddingHorizontal: 4 }}>
-        <If when={!p.thread && (!user() || count() > 0)}><Button testID={`${user() ? "thread" : "reply"}-${p.message().id}`} accessibilityLabel={count() ? `${count()} 条回复` : "引用回复"} onPress={() => { void quote(p.message(), anchor); }} tooltip={<Tooltip><Text>{count() ? `${count()} 条回复` : "引用回复"}</Text></Tooltip>}
+      <If when={(!p.thread && count() > 0) || pending()}><View style={{ ...row, gap: 6, marginTop: 5, paddingHorizontal: 4 }}>
+        <If when={!p.thread && count() > 0}><Button testID={`thread-${p.message().id}`} accessibilityLabel={`${count()} 条回复`} onPress={() => { void quote(p.message()); }}
           style={{ minHeight: 28, minWidth: 28, paddingHorizontal: 6, justifyContent: "center", alignItems: "center", borderRadius: 8 }}
           focusVisibleStyle={{ backgroundColor: c.bubble, borderWidth: 1, borderColor: c.accent }} hoverStyle={{ backgroundColor: c.bubble }}>
-          <Text style={{ fontSize: count() ? 12 : 18, color: count() ? (dark() ? "#91b2ff" : c.accent) : (dark() ? c.muted : "#706b73") }}>{count() ? `${count()} 条回复` : "↩"}</Text>
+          <Text style={{ fontSize: 12, color: dark() ? "#91b2ff" : c.accent }}>{count()} 条回复</Text>
         </Button></If>
         <If when={pending()}><Text style={{ fontSize: 11, color: c.muted }}>{status(p.message().status)}</Text></If>
       </View></If>
@@ -485,8 +488,7 @@ function App() {
       <Action id="migrate-agent" label="选择新连接" primary onPress={() => { panel.set("closed"); reply.set(null); migrating.set(true); }} />
     </View></If>
     <If when={state()?.setup === "ready" && (notice() || connectionError() || state()?.error || ["connecting", "stopping"].includes(state()?.mainStatus ?? ""))}><View style={{ ...row, paddingHorizontal: 20, paddingVertical: 8, backgroundColor: dark() ? "#392a28" : "#fbefec" }}><Text style={{ flex: 1, fontSize: 12, color: "#b45147", numberOfLines: 3 }}>{notice() || connectionError() || state()?.error || (state()?.mainStatus === "stopping" ? "正在等待停止确认。无响应时可强制重连，未确认的输入不会重发。" : "正在连接…")}</Text><Action id="reconnect" label={state()?.mainStatus === "stopping" ? "强制重连" : "重连"} onPress={() => { void act(() => Personal.reconnect(agentId())); }} /><Action label="设置" onPress={() => { selected.set(""); panel.set("profile"); }} /></View></If>
-    <View onLayout={e => transcriptTop.set(e.bounds.origin.y)} style={{ flex: 1, opacity: reply() ? 0.30 : 1,
-      transitionProperty: "opacity", transitionDuration: reduceMotion() ? 0 : 280 }}>
+    <View onLayout={e => transcriptTop.set(e.bounds.origin.y)} style={{ flex: 1 }}>
     <If when={messages().length > 0} else={<View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 28, paddingBottom: 72 }}><Text style={{ fontSize: 20, color: c.text }}>{state()?.setup === "ready" ? "今天，想一起处理什么？" : "这里还没有聊天记录"}</Text><If when={state()?.setup === "ready"}><Text style={{ fontSize: 14, color: c.muted }}>给助手发一条消息，或从这个问题开始。</Text><Action id="conversation-starter" label="你能帮我做什么？" onPress={() => { if (!draft().trim()) edit("你能帮我做什么？"); mainInput?.focus(); }} /></If></View>}>
       <List testID="messages" ref={list} each={messages()} keyExtractor={m => m.id} estimatedItemSize={100} initialScrollAtEnd maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 60 }} style={{ flex: 1 }} contentStyle={{ paddingTop: 10, paddingBottom: 12 }}>{item => <MessageRow message={item} />}</List>
     </If>
@@ -494,8 +496,6 @@ function App() {
     <If when={busy() || tasks().some(activeTask)}><View style={{ ...row, maxWidth: width() - 40, width: "90%", alignSelf: "center", justifyContent: "space-between", paddingTop: 6 }}><Text style={{ fontSize: 11, color: c.muted }}>{busy() ? "正在想…" : "正在推进你的事项"}</Text><Action label="查看进展" onPress={() => panel.set("profile")} /></View></If>
     <If when={state()?.setup === "ready"}><Composer /></If>
     </View>
-    <If when={reply()}><View style={{ position: "absolute", top: transcriptTop(), bottom: 0, right: 0, left: 0, pointerEvents: "none",
-      backdropFilter: "blur(14px)", maskImage: "linear-gradient(white, white)" }} /></If>
     </View>
     <If when={panel() === "profile"}><View style={{ ...(viewport().width < 700 ? { position: "absolute", top: 0, right: 0, bottom: 0, width: Math.min(360, viewport().width) } : { width: 360 }), borderLeftWidth: 1, borderColor: c.line, backgroundColor: c.paper, paddingHorizontal: 20, paddingTop: 28, paddingBottom: 20 }}>
       <View testID="task-panel" style={{ flex: 1, gap: 12 }}>
@@ -518,27 +518,16 @@ function App() {
       <Text style={{ fontSize: 11, color: c.muted }}>⌘K 搜索 · Enter 打开首项 · Esc 关闭</Text>
     </Dialog></If>
     <If when={reply()}><Dialog animation={reduceMotion() ? "none" : "fade"} testID="reply-panel" accessibilityLabel="引用回复" onOpen={() => replyInput?.focus()} onClose={() => mainInput?.focus()} onOpenChange={e => { if (!e.open) closeReply(); }}
-      backdropStyle={{ backgroundColor: "transparent" }} style={{ position: "absolute", top: transcriptTop(), bottom: 0, left: chatColumn().x, width: chatColumn().width, backgroundColor: "transparent" }}>
-      <View style={{ flex: 1, justifyContent: "center" }}>
-        <Button accessibilityLabel="关闭引用回复" onPress={closeReply} style={{ flex: 1, minHeight: 20 }} />
+      backdropStyle={{ backgroundColor: "transparent" }} style={{ position: "absolute", bottom: 12, left: chatColumn().x + 12, width: Math.max(0, chatColumn().width - 24), maxHeight: viewport().height - transcriptTop() - 24, paddingTop: 12, borderRadius: 24, borderWidth: 1, borderColor: c.line, backgroundColor: c.card }}>
+      <View style={{ ...row, justifyContent: "flex-end", paddingHorizontal: 16 }}><Button accessibilityLabel="关闭引用回复" onPress={closeReply} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderRadius: 14 }} hoverStyle={{ backgroundColor: c.bubble }}><Text style={{ fontSize: 18, color: c.muted }}>×</Text></Button></View>
         <Scroll ref={replyList} testID="reply-messages" onScroll={e => {
           followThreadEnd = e.contentSize.height - e.size.height - e.offset.y <= 60;
-        }} onLayout={e => {
-          if (sourceTop === undefined) return;
-          const distance = sourceTop - transcriptTop() - e.bounds.origin.y - 7;
-          sourceTop = undefined;
-          if (!reduceMotion()) {
-            threadOffset.set(distance);
-            threadOffset.timing(0, { duration: 280, easing: Easing.out(Easing.cubic) });
-          }
-        }} style={{ flexShrink: 1, transform: [{ translateY: threadOffset }] }}>
+        }} style={{ flexShrink: 1 }}>
           <View onLayout={() => { if (followThreadEnd) replyList?.scrollToEnd({ animated: false }); }}>
           <If when={reply()}>{root => <MessageRow message={root} thread />}</If>
           <Each of={replies()} key={m => m.id}>{m => <MessageRow message={m} thread />}</Each>
           </View>
         </Scroll>
-        <Button accessibilityLabel="返回主对话" onPress={closeReply} style={{ flex: 1, minHeight: 20 }} />
-      </View>
       <If when={state()?.setup === "ready"}><Composer inReply /></If>
     </Dialog></If>
     <If when={panel() === "identity" && state()}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity save={s => Personal.saveSettings(agentId(), s)} close={closePanel} /></If>
