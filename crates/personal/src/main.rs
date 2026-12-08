@@ -1,4 +1,5 @@
 mod connection;
+mod documents;
 mod genui;
 mod model;
 mod presentation;
@@ -13,7 +14,7 @@ use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::PathBuf,
     sync::{Arc, Mutex, mpsc},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -134,8 +135,12 @@ impl App {
             "attachment_preview" => Ok(self.attachment_data(&text(args, "text"))),
             "context" => {
                 let s = snapshot()?;
+                let documents = {
+                    let db = self.db.lock().unwrap();
+                    documents::load(&self.root, db.state.member(&aid)?)?
+                };
                 Ok(
-                    json!({"agent_id":aid,"name":s.settings.name,"duty":s.settings.duty,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"memories":s.memories,"agents":s.agents}),
+                    json!({"agent_documents":{"role": documents.role, "memory": documents.memory},"agent_id":aid,"name":s.settings.name,"duty":s.settings.duty,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"memories":s.memories,"agents":s.agents}),
                 )
             }
             "agent_list" => Ok(json!(snapshot()?.agents)),
@@ -153,11 +158,21 @@ impl App {
                         text(args, "taskId"),
                     )?;
                     let member = w.member_mut(&aid)?;
-                    if attachments["files"].as_array().is_some_and(|f| !f.is_empty()) {
+                    if attachments["files"]
+                        .as_array()
+                        .is_some_and(|f| !f.is_empty())
+                    {
                         let session = member.session.clone();
                         if let Some(message) = member.messages.iter_mut().find(|m| m.id == mid) {
                             if message.content.is_empty() {
-                                message.content.push(Presentation { id: id(), kind: "files".into(), version: 1, agent_id: aid.clone(), session, data: attachments.to_string() });
+                                message.content.push(Presentation {
+                                    id: id(),
+                                    kind: "files".into(),
+                                    version: 1,
+                                    agent_id: aid.clone(),
+                                    session,
+                                    data: attachments.to_string(),
+                                });
                             }
                         }
                     }
