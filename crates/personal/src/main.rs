@@ -141,7 +141,7 @@ impl App {
                     documents::load(&self.root, db.state.member(&aid)?)?
                 };
                 Ok(
-                    json!({"agent_documents":{"role": documents.role, "memory": documents.memory},"agent_id":aid,"name":s.settings.name,"duty":s.settings.duty,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
+                    json!({"agent_documents":{"profile": documents.profile, "memory": documents.memory},"agent_id":aid,"name":s.settings.name,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
                 )
             }
             "agent_list" => Ok(json!(snapshot()?.agents)),

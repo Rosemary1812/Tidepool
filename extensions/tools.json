@@ -1,7 +1,7 @@
 [
   {
     "name": "agent_list",
-    "description": "列出已有 Agent 的稳定 ID、名字、职责及内核",
+    "description": "列出已有 Agent 的稳定 ID、名字及内核",
     "inputSchema": {
       "type": "object",
       "properties": {},
@@ -11,14 +11,11 @@
   },
   {
     "name": "agent_create",
-    "description": "创建有具体职责的 Agent，返回 id；如还要派发任务，随后调用 task_start",
+    "description": "创建命名 Agent，返回 id；如还要派发任务，随后调用 task_start",
     "inputSchema": {
       "type": "object",
       "properties": {
         "name": {
-          "type": "string"
-        },
-        "duty": {
           "type": "string"
         },
         "kernel": {
@@ -46,8 +43,7 @@
         }
       },
       "required": [
-        "name",
-        "duty"
+        "name"
       ],
       "additionalProperties": false
     }

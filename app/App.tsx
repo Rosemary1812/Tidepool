@@ -148,7 +148,7 @@ function AgentSetup(p: { agentId: string; initial: Settings; migration: boolean;
 }
 function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
   const name = signal(p.value.name), workspace = signal(p.value.workspace), pi = signal(p.value.piPath), codex = signal(p.value.codexPath), provider = signal(p.value.provider), model = signal(p.value.model);
-  const duty = signal(p.value.duty), kernel = signal(p.value.kernel);
+  const kernel = signal(p.value.kernel);
   const acpName = signal(p.value.acpName), acpCommand = signal(p.value.acpCommand);
   const acpArgs = signal(JSON.stringify(p.value.acpArgs)), acpModel = signal(p.value.acpModel);
   const isAcp = () => !["pi", "claude", "codex"].includes(kernel());
@@ -158,7 +158,7 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
     try {
       const args: unknown = kernel() === "custom" ? JSON.parse(acpArgs()) : p.value.acpArgs;
       if (!Array.isArray(args) || !args.every((arg: unknown) => typeof arg === "string")) throw new Error("参数需要填写 JSON 字符串数组");
-      await p.save({ ...p.value, acpArgs: args, acpName: acpName(), acpCommand: acpCommand().trim(), acpModel: acpModel().trim(), name: name().trim() || p.value.name, duty: duty().trim(), kernel: kernel(), workspace: workspace(), piPath: pi(), codexPath: codex(), provider: provider(), model: model() }); saved.set(true); p.close(); }
+      await p.save({ ...p.value, acpArgs: args, acpName: acpName(), acpCommand: acpCommand().trim(), acpModel: acpModel().trim(), name: name().trim() || p.value.name, kernel: kernel(), workspace: workspace(), piPath: pi(), codexPath: codex(), provider: provider(), model: model() }); saved.set(true); p.close(); }
     catch (e) { error.set(String(e)); } finally { saving.set(false); }
   }
   const content = <>
@@ -182,7 +182,7 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
           <If when={kernel() === "pi"}><Field label="模型提供方" value={provider()} onChange={v => { provider.set(v); saved.set(false); }} placeholder="使用 Pi 默认配置" /><Field label="模型" value={model()} onChange={v => { model.set(v); saved.set(false); }} placeholder="使用 Pi 默认模型" /></If>
           <Text style={{ fontSize: 12, color: c.muted }}>使用本机登录信息。更换内核后，身份和事项继续保留。</Text>
         </View></If>
-      </View>}><View style={{ alignItems: "center", paddingBottom: 8 }}><Avatar mascot={p.mascot} size={80} state="idle" static /></View><Field label="职责" value={duty()} onChange={duty.set} /><Field label="名字" focus value={name()} onChange={name.set} /></If>
+      </View>}><View style={{ alignItems: "center", paddingBottom: 8 }}><Avatar mascot={p.mascot} size={80} state="idle" static /></View><Field label="名字" focus value={name()} onChange={name.set} /></If>
       <If when={error()}><Text style={{ fontSize: 13, color: "#b45147" }}>{error()}</Text></If>
     </View>
     <Action label={saving() ? "正在保存…" : saved() ? "已保存" : "保存"} primary disabled={saving()} onPress={() => { void save(); }} />
@@ -296,10 +296,10 @@ function App() {
     if (a.status === "stopping") return "interrupted";
     return "idle";
   }
-  const preview = (a: Agent) => a.status !== "idle" ? (a.activity || status(a.status)) : (a.lastMessage || a.duty || status(a.status));
+  const preview = (a: Agent) => a.status !== "idle" ? (a.activity || status(a.status)) : (a.lastMessage || status(a.status));
   const searchResults = () => {
     const query = searchQuery().trim().toLocaleLowerCase();
-    return roster().filter(a => [a.name, a.duty, a.activity, a.lastMessage].some(value => value.toLocaleLowerCase().includes(query)));
+    return roster().filter(a => [a.name, a.activity, a.lastMessage].some(value => value.toLocaleLowerCase().includes(query)));
   };
   function SidebarIcon(p: { kind: "search" | "collapse"; label: string; onPress: () => void }) {
     const path = new Path2D(p.kind === "search" ? "M16 10a6 6 0 1 1-12 0a6 6 0 0 1 12 0M14.5 14.5L20 20" : "M4 5h16v14H4ZM9 5v14");
@@ -510,7 +510,7 @@ function App() {
     </View></If>
     </View>
     <If when={searchOpen()}><Dialog testID="agent-search" accessibilityLabel="搜索 Agent" onOpenChange={e => { if (!e.open) closeSearch(); }} backdropStyle={{ backgroundColor: "#00000030" }} style={{ position: "absolute", top: Math.max(48, viewport().height * 0.12), left: Math.max(16, (viewport().width - 480) / 2), width: Math.min(480, viewport().width - 32), maxHeight: viewport().height * 0.75, padding: 16, gap: 12, borderRadius: 22, backgroundColor: c.card }}>
-      <View style={row}><Input testID="agent-search-input" accessibilityLabel="搜索名称、职责或最近消息" autoFocus value={searchQuery()} onChange={e => searchQuery.set(e.value)} onCompositionChange={e => composing.set(e.composing)} placeholder="搜索名称、职责或最近消息…" onSubmit={() => { const first = searchResults()[0]; if (first) openAgent(first.id); }} style={{ flex: 1, height: 40, paddingHorizontal: 10, fontSize: 15, color: c.text, backgroundColor: c.bubble, borderRadius: 12 }} /><Action label="关闭搜索" icon="×" onPress={closeSearch} /></View>
+      <View style={row}><Input testID="agent-search-input" accessibilityLabel="搜索名称或最近消息" autoFocus value={searchQuery()} onChange={e => searchQuery.set(e.value)} onCompositionChange={e => composing.set(e.composing)} placeholder="搜索名称或最近消息…" onSubmit={() => { const first = searchResults()[0]; if (first) openAgent(first.id); }} style={{ flex: 1, height: 40, paddingHorizontal: 10, fontSize: 15, color: c.text, backgroundColor: c.bubble, borderRadius: 12 }} /><Action label="关闭搜索" icon="×" onPress={closeSearch} /></View>
       <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 4 }}><Each of={searchResults()}>{a => <AgentEntry agent={a} result />}</Each>
         <If when={!searchResults().length}><Text style={{ padding: 24, fontSize: 14, color: c.muted }}>没有找到匹配的 Agent</Text></If>
       </Scroll>

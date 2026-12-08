@@ -3,7 +3,7 @@ use std::path::Path;
 
 /// Documents belong to an Agent identity, never to a model session or kernel.
 pub struct Documents {
-    pub role: String,
+    pub profile: String,
     pub memory: String,
 }
 
@@ -11,11 +11,10 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
     let dir = root.join("agents").join(&member.id);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-    let role = dir.join("AGENT.md");
+    let profile = dir.join("PROFILE.md");
     let memory = dir.join("MEMORY.md");
     let marker = dir.join(".initialized");
     if !marker.exists() {
-        initialize(&role, &format!("# 职责\n\n<!-- tidepool-duty:start -->\n{}\n<!-- tidepool-duty:end -->\n", member.settings.duty))?;
         let mut content = String::from("# 记忆\n");
         for item in &member.memories {
             content.push_str(&format!("\n- {}\n", item.text.replace('\n', " ")));
@@ -23,19 +22,24 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
         initialize(&memory, &content)?;
         initialize(&marker, "1\n")?;
     }
-    let mut role_content = fs::read_to_string(&role).map_err(|e| format!("读取 Agent 职责文档失败：{e}"))?;
-    let start = "<!-- tidepool-duty:start -->\n";
-    let end = "\n<!-- tidepool-duty:end -->";
-    if let Some(begin) = role_content.find(start).map(|n| n + start.len()) {
-        if let Some(finish) = role_content[begin..].find(end).map(|n| n + begin) {
-            if role_content[begin..finish] != member.settings.duty {
-                role_content.replace_range(begin..finish, &member.settings.duty);
-                replace(&role, &role_content)?;
+    let profile_marker = dir.join(".profile-initialized");
+    if !profile_marker.exists() {
+        initialize(&profile, &format!("# Agent 身份\n\n<!-- tidepool-name:start -->\n{}\n<!-- tidepool-name:end -->\n", member.settings.name))?;
+        initialize(&profile_marker, "1\n")?;
+    }
+    let mut profile_content = fs::read_to_string(&profile).map_err(|e| format!("读取 Agent 身份文档失败：{e}"))?;
+    let start = "<!-- tidepool-name:start -->\n";
+    let end = "\n<!-- tidepool-name:end -->";
+    if let Some(begin) = profile_content.find(start).map(|n| n + start.len()) {
+        if let Some(finish) = profile_content[begin..].find(end).map(|n| n + begin) {
+            if profile_content[begin..finish] != member.settings.name {
+                profile_content.replace_range(begin..finish, &member.settings.name);
+                replace(&profile, &profile_content)?;
             }
         }
     }
     Ok(Documents {
-        role: role_content,
+        profile: profile_content,
         memory: fs::read_to_string(memory).map_err(|e| format!("读取 Agent 记忆文档失败：{e}"))?,
     })
 }
@@ -82,7 +86,7 @@ mod tests {
     fn documents_follow_identity_and_import_existing_memories_once() {
         let root = std::env::temp_dir().join(format!("tidepool-documents-{}", id()));
         let mut member = Member::new(Settings {
-            duty: "研究资料".into(),
+            name: "小满".into(),
             ..Default::default()
         });
         member.memories.push(Memory {
@@ -91,7 +95,7 @@ mod tests {
             source: "喜欢中文".into(),
         });
         let first = load(&root, &member).unwrap();
-        assert!(first.role.contains("研究资料"));
+        assert!(first.profile.contains("小满"));
         assert!(first.memory.contains("喜欢中文"));
         let file = root.join("agents").join(&member.id).join("MEMORY.md");
         fs::write(&file, "# 记忆\n\n- 已修改\n").unwrap();
@@ -103,10 +107,10 @@ mod tests {
         update_memory(&root, &member, &current, "# 记忆\n\n- 新偏好\n").unwrap();
         assert!(update_memory(&root, &member, &current, "过时的更改").is_err());
         assert!(load(&root, &member).unwrap().memory.contains("新偏好"));
-        member.settings.duty = "核验资料".into();
-        let updated_role = load(&root, &member).unwrap().role;
-        assert!(updated_role.contains("核验资料"));
-        assert!(!updated_role.contains("研究资料"));
+        member.settings.name = "阿青".into();
+        let updated_role = load(&root, &member).unwrap().profile;
+        assert!(updated_role.contains("阿青"));
+        assert!(!updated_role.contains("小满"));
         let other = Member::new(Settings::default());
         assert!(!load(&root, &other).unwrap().memory.contains("已修改"));
         fs::remove_file(&file).unwrap();
