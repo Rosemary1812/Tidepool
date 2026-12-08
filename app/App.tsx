@@ -59,7 +59,7 @@ function AgentSetup(p: { agentId: string; initial: Settings; migration: boolean;
   const detected = signal<string[] | null>(null), showOthers = signal(false), discoverError = signal("");
   const kernel = signal(""), name = signal(initial.name), command = signal(initial.acpCommand);
   const args = signal(JSON.stringify(initial.acpArgs)), customName = signal(initial.acpName);
-  const piPath = signal(initial.piPath), codexPath = signal(initial.codexPath), workspace = signal(initial.workspace);
+  const piPath = signal(initial.piPath), codexPath = signal(initial.codexPath);
   let active = true, attempt = 0;
   cleanup(() => { active = false; });
   async function discover() {
@@ -93,7 +93,7 @@ function AgentSetup(p: { agentId: string; initial: Settings; migration: boolean;
     try {
       const acpArgs: unknown = kernel() === "custom" ? JSON.parse(args()) : initial.acpArgs;
       if (!Array.isArray(acpArgs) || !acpArgs.every((arg: unknown) => typeof arg === "string")) throw new Error("启动参数需要填写 JSON 字符串数组");
-      const settings: Settings = { ...initial, kernel: kernel(), workspace: workspace(), acpModel: "", acpArgs, acpName: customName().trim(), acpCommand: command().trim(), codexPath: codexPath().trim(), piPath: piPath().trim() };
+      const settings: Settings = { ...initial, kernel: kernel(), workspace: initial.workspace, acpModel: "", acpArgs, acpName: customName().trim(), acpCommand: command().trim(), codexPath: codexPath().trim(), piPath: piPath().trim() };
       step.set({ kind: "connecting" });
       const proof = await Personal.connectAgent(id, settings);
       if (!active || attempt !== currentAttempt) return;
@@ -129,10 +129,6 @@ function AgentSetup(p: { agentId: string; initial: Settings; migration: boolean;
         </View></If>
         <If when={kernel() === "pi"}><Field label="Pi 程序路径" value={piPath()} onChange={piPath.set} /></If>
         <If when={kernel() === "codex"}><Field label="Codex 程序路径" value={codexPath()} onChange={codexPath.set} /></If>
-        <If when={kernel()}><View style={{ gap: 6 }}>
-          <Text style={{ fontSize: 12, lineHeight: 18, color: c.muted }}>{`工作目录 · ${workspace()}`}</Text>
-          <Action label="选择工作目录…" onPress={() => { void Personal.chooseWorkspace().then(path => { if (active && path) { workspace.set(path); error.set(""); } }).catch(e => { if (active) error.set(String(e)); }); }} />
-        </View></If>
         <Action id="connect-agent" label={kernel() ? `连接 ${label()}` : "连接所选 Agent"} primary disabled={!kernel()} onPress={() => { void connect(); }} />
       </View></If>
       <If when={step().kind === "connecting"}><View style={{ gap: 10 }}><Text style={{ fontSize: 14, color: c.text }}>{`正在连接 ${label()}…`}</Text><Action label="返回选择" onPress={back} /></View></If>
