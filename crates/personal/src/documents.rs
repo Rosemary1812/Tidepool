@@ -1,10 +1,27 @@
 use super::*;
 use std::path::Path;
 
+const DOCUMENT_LIMIT: usize = 64 * 1024;
+const OVERSIZED: &str = "文档超过 64 KiB，本轮已省略。请在本机缩短原文件后重试。";
+
+fn read_document(path: &Path) -> Result<Option<String>, String> {
+    let read = || -> std::io::Result<Option<String>> {
+        let mut bytes = Vec::new();
+        File::open(path)?.take((DOCUMENT_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+        if bytes.len() > DOCUMENT_LIMIT {
+            return Ok(None);
+        }
+        String::from_utf8(bytes).map(Some)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    };
+    read().map_err(|e| format!("读取 {} 失败：{e}", path.display()))
+}
+
 /// Documents belong to an Agent identity, never to a model session or kernel.
 pub struct Documents {
     pub profile: String,
     pub memory: String,
+    pub memory_oversized: bool,
 }
 
 pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
@@ -27,7 +44,7 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
         initialize(&profile, &format!("# Agent 身份\n\n<!-- tidepool-name:start -->\n{}\n<!-- tidepool-name:end -->\n", member.settings.name))?;
         initialize(&profile_marker, "1\n")?;
     }
-    let mut profile_content = fs::read_to_string(&profile).map_err(|e| format!("读取 Agent 身份文档失败：{e}"))?;
+    let mut profile_content = read_document(&profile)?.unwrap_or_else(|| OVERSIZED.into());
     let start = "<!-- tidepool-name:start -->\n";
     let end = "\n<!-- tidepool-name:end -->";
     if let Some(begin) = profile_content.find(start).map(|n| n + start.len()) {
@@ -38,15 +55,18 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
             }
         }
     }
+    let memory_content = read_document(&memory)?;
     Ok(Documents {
         profile: profile_content,
-        memory: fs::read_to_string(memory).map_err(|e| format!("读取 Agent 记忆文档失败：{e}"))?,
+        memory_oversized: memory_content.is_none(),
+        memory: memory_content.unwrap_or_else(|| OVERSIZED.into()),
     })
 }
 
 pub fn update_memory(root: &Path, member: &Member, expected: &str, content: &str) -> Result<(), String> {
-    if content.len() > 64 * 1024 { return Err("记忆文档不能超过 64 KiB".into()); }
+    if content.len() > DOCUMENT_LIMIT { return Err("记忆文档不能超过 64 KiB".into()); }
     let current = load(root, member)?;
+    if current.memory_oversized { return Err(OVERSIZED.into()); }
     if current.memory != expected { return Err("记忆文档已改变，请重新读取后再修改".into()); }
     replace(&root.join("agents").join(&member.id).join("MEMORY.md"), content)
 }
@@ -81,6 +101,29 @@ fn initialize(path: &Path, content: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_files_are_preserved_and_do_not_block_a_turn() {
+        let root = std::env::temp_dir().join(format!("tidepool-documents-{}", id()));
+        let member = Member::new(Settings::default());
+        let original = load(&root, &member).unwrap().memory;
+        let limit = "x".repeat(DOCUMENT_LIMIT);
+        update_memory(&root, &member, &original, &limit).unwrap();
+        assert!(update_memory(&root, &member, &limit, &(limit.clone() + "x")).is_err());
+        let dir = root.join("agents").join(&member.id);
+        let large = "x".repeat(1024 * 1024);
+        for file in ["PROFILE.md", "MEMORY.md"] {
+            fs::write(dir.join(file), &large).unwrap();
+        }
+        let docs = load(&root, &member).unwrap();
+        assert_eq!(docs.profile, OVERSIZED);
+        assert_eq!(docs.memory, OVERSIZED);
+        assert!(update_memory(&root, &member, &docs.memory, "new").is_err());
+        for file in ["PROFILE.md", "MEMORY.md"] {
+            assert_eq!(fs::read_to_string(dir.join(file)).unwrap(), large);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn documents_follow_identity_and_import_existing_memories_once() {
