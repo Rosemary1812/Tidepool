@@ -17,7 +17,7 @@ impl Personal {
             let executable = std::env::current_exe().map_err(|e| e.to_string())?;
             let bin = executable.parent().ok_or("找不到客户端目录")?;
             let daemon = bin.join("personal-daemon");
-            if request("snapshot", json!({})).is_ok_and(|state| state["setup"].is_string()) {
+            if request("snapshot", json!({})).is_ok_and(|state| state["permission_mode"].is_string()) {
                 return Ok(());
             }
             if let Some(dev_daemon) = std::env::var_os("PERSONAL_DAEMON") {
@@ -103,6 +103,10 @@ impl Personal {
     /// Replace the coordinator connection without replaying unconfirmed inputs.
     pub async fn reconnect(agent_id: String) -> Result<(), String> {
         call("main_restart", json!({"agentId":agent_id})).await
+    }
+    /// Set the requested permission mode for future turns of this chat.
+    pub async fn set_permission(agent_id: String, mode: String) -> Result<(), String> {
+        call("set_permission", json!({"agentId":agent_id, "mode":mode})).await
     }
     /// Persist settings and reconnect the idle coordinator.
     pub async fn save_settings(agent_id: String, settings: Settings) -> Result<(), String> {

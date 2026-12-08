@@ -38,6 +38,8 @@ pub struct Message {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Task {
+    #[serde(default)]
+    pub permission_ceiling: String,
     pub requester_id: String,
     pub assignee_id: String,
     pub parent_id: String,
@@ -115,6 +117,9 @@ pub struct Agent {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Snapshot {
+    pub permission_mode: String,
+    pub effective_permission_mode: String,
+    pub permission_detail: String,
     pub setup: String,
     pub agents: Vec<Agent>,
     pub main_agent_id: String,

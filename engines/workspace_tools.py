@@ -20,7 +20,7 @@ def workspace_call(method, args):
         'Authorization': 'Bearer ' + os.environ['PERSONAL_ENGINE_TOKEN'],
     })
     # The endpoint is a local daemon; never route its capability through a proxy.
-    with request.build_opener(request.ProxyHandler({})).open(req, timeout=30) as reply:
+    with request.build_opener(request.ProxyHandler({})).open(req, timeout=300) as reply:
         result = json.load(reply)
     if result.get('error'):
         raise ValueError(result['error'])
@@ -77,7 +77,7 @@ def mcp_stdio(address):
         elif method == 'tools/call':
             try:
                 with socket.socket(socket.AF_UNIX) as sock:
-                    sock.settimeout(40)
+                    sock.settimeout(310)
                     sock.connect(address)
                     sock.sendall((json.dumps(rpc['params']) + '\n').encode())
                     with sock.makefile('rb') as stream:

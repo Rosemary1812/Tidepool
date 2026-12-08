@@ -28,6 +28,12 @@ const c = {
 };
 const row: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 8 };
 const defaultSettings: Settings = { acpName: "", acpCommand: "", acpArgs: [], acpModel: "", name: "", duty: "", kernel: "", workspace: "", piPath: "pi", codexPath: "codex", provider: "", model: "" };
+const permissionChoices = [
+  { mode: "ask", label: "需要确认" },
+  { mode: "auto", label: "自动审批" },
+  { mode: "full", label: "完全访问" },
+] as const;
+const permissionLabel = (mode: string | undefined) => permissionChoices.find(choice => choice.mode === mode)?.label ?? "待确认";
 const statuses: Record<string, string> = { waiting: "等待协作结果", idle: "随时在这里", connecting: "正在连接", running: "正在处理", starting: "准备执行", approval: "需要你确认", stopping: "正在停止", review: "等待检查", completed: "已完成", failed: "执行失败", error: "连接有问题", cancelled: "已停止", unknown: "需要核查", queued: "等待发送", sent: "已发送", sending: "正在发送", interrupted: "已中断" };
 const status = (value: string) => statuses[value] ?? value;
 const activeTask = (t: Task) => ["queued", "starting", "running", "approval", "stopping"].includes(t.status);
@@ -174,7 +180,7 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
         </View></If>
         <Field label="工作目录" value={workspace()} onChange={v => { workspace.set(v); saved.set(false); }} />
         <Action label="选择文件夹…" onPress={() => { void Personal.chooseWorkspace().then(path => { if (path) { workspace.set(path); saved.set(false); } }).catch(e => error.set(String(e))); }} />
-        <Text style={{ fontSize: 12, lineHeight: 19, color: c.muted }}>工具权限由所选 CLI 控制。内核发来的一次性授权请求会在聊天中显示。</Text>
+        <Text style={{ fontSize: 12, lineHeight: 19, color: c.muted }}>可在聊天输入框旁切换这个助手的权限。</Text>
         <Action label={advanced() ? "收起模型与连接设置" : "模型与连接设置 ›"} onPress={() => advanced.set(!advanced())} />
         <If when={advanced()}><View style={{ gap: 14 }}>
           <If when={isAcp()}><Field label="ACP 模型 ID" placeholder="留空使用 CLI 默认模型" value={acpModel()} onChange={v => { acpModel.set(v); saved.set(false); }} /></If>
@@ -410,9 +416,38 @@ function App() {
   }
   function Composer(p: { inReply?: boolean }) {
     const height = signal(22);
+    const menuFor = signal("");
+    const savingPermission = signal(false);
+    const toggleId = p.inReply ? "reply-permission" : "permission";
+    async function selectPermission(mode: typeof permissionChoices[number]["mode"]) {
+      if (savingPermission()) return;
+      const id = agentId();
+      savingPermission.set(true);
+      try {
+        await act(async () => {
+          await Personal.setPermission(id, mode);
+          menuFor.set("");
+        });
+      } finally { savingPermission.set(false); }
+    }
     const hasDraft = () => Boolean((p.inReply ? replyDraft() : draft()).trim());
     const stopping = () => state()?.mainStatus === "stopping";
     return <View style={{ width: "100%", maxWidth: width(), alignSelf: "center", paddingHorizontal: 20, paddingBottom: 18, paddingTop: 8 }}>
+      <If when={state()?.setup === "ready"}>
+        <View style={{ alignItems: "flex-start", gap: 2 }}>
+          <If when={menuFor() === agentId()}>
+            <View style={{ gap: 4, padding: 8, backgroundColor: c.card, borderWidth: 1, borderColor: c.line, borderRadius: 14 }}>
+              <View style={row}><Each of={permissionChoices.slice()}>{choice => <Action id={`${toggleId}-${choice().mode}`} label={choice().label} primary={state()?.permissionMode === choice().mode} disabled={savingPermission()} onPress={() => { void selectPermission(choice().mode); }} />}</Each></View>
+              <Text style={{ color: c.muted, fontSize: 12 }}>更改从下一轮对话生效</Text>
+              <If when={state()?.permissionDetail}><Text style={{ color: c.muted, fontSize: 12 }}>{state()?.permissionDetail}</Text></If>
+            </View>
+          </If>
+          <Action id={toggleId} label={`权限 · ${permissionLabel(state()?.permissionMode)} ▾`} onPress={() => menuFor.set(menuFor() === agentId() ? "" : agentId())} />
+          <If when={state()?.effectivePermissionMode && state()?.effectivePermissionMode !== state()?.permissionMode}>
+            <Text style={{ fontSize: 12, color: c.muted }}>实际使用{permissionLabel(state()?.effectivePermissionMode)}</Text>
+          </If>
+        </View>
+      </If>
       <Scroll style={{ maxHeight: 180 }}><AttachmentPreview text={p.inReply ? replyDraft() : draft()} /></Scroll>
       <View style={{ ...row, gap: 4, padding: 7, borderWidth: 1, borderColor: c.line, borderRadius: 27, backgroundColor: c.card, alignItems: "flex-end" }}>
         <Action label="添加文件" icon="＋" onPress={() => { void attach(Boolean(p.inReply)); }} />

@@ -33,8 +33,11 @@ def fixture():
             req = json.dumps({'jsonrpc':'2.0','id':0,'method':'tools/call','params':{'name':'agent_list','arguments':{}}})
             out = subprocess.check_output([bridge['command'], *bridge['args']], input=req+'\n', text=True)
             assert '小满' in json.loads(out)['result']['content'][0]['text']
-            result = {'sessionId':'fixture-session','models':{'availableModels':[{'modelId':'test','name':'Test'}], 'currentModelId':'test'}}
+            result = {'sessionId':'fixture-session','modes':{'availableModes':[{'id':value,'name':value} for value in ('ask','manual','default','auto','smart','yolo','approve','smart_approve','bypass','off','on')], 'currentModeId':'ask'}, 'models':{'availableModels':[{'modelId':'test','name':'Test'}], 'currentModelId':'test'}}
             loaded = method == 'session/load'
+        elif method == 'session/set_mode':
+            assert params['modeId'] in ('ask','manual','default','auto','smart','yolo','approve','smart_approve','bypass','off','on')
+            result = {}
         elif method == 'session/set_model':
             assert params['modelId'] == 'test'
             result = {}
@@ -110,11 +113,18 @@ def test():
                     proc = start()
             for kernel in presets:
                 rpc('settings', **{**settings, 'kernel':kernel})
-                rpc('chat', id=kernel, text='preset check')
-                approval = until(permission, kernel + ' permission', 12)
-                rpc('approval', id=approval['id'], decision='decline')
-                until(lambda: rpc('snapshot')['main_status']=='idle', kernel + ' settled', 10)
-                assert rpc('snapshot')['messages'][-1]['text'] == 'False:reject_once', kernel
+                for mode in ('ask', 'auto', 'full'):
+                    rpc('set_permission', mode=mode)
+                    rpc('chat', id=kernel+'-'+mode, text='preset check')
+                    if mode != 'full':
+                        approval = until(permission, kernel + ' permission', 12)
+                        rpc('approval', id=approval['id'], decision='decline')
+                    expected = ('False:' if mode == 'ask' else 'True:') + (
+                        'allow_once' if mode == 'full' else 'reject_once')
+                    until(lambda: rpc('snapshot')['messages'][-1]['text'] == expected,
+                          kernel + ' ' + mode + ' result', 12)
+                    until(lambda: rpc('snapshot')['main_status']=='idle', kernel + ' settled', 10)
+            rpc('set_permission', mode='ask')
             fresh = {**cfg, 'acp_args':[*cfg['acp_args'],'fresh']}
             rpc('settings', **fresh)
             for index, prompt in enumerate(('initial', 'history check', 'please cancel')):
@@ -141,7 +151,11 @@ if __name__ == '__main__':
     if sys.argv[1:2] == ['fixture']:
         if len(sys.argv) > 2 and sys.argv[2] not in ('fresh', 'disconnect'):
             presets = runpy.run_path(str(ROOT/'engines/acp.py'))['PRESETS']
-            assert sys.argv[3:] == presets[sys.argv[2]][1:]
+            flags = sys.argv[3:]
+            if sys.argv[2] == 'grok' and flags[:1] == ['--permission-mode']:
+                assert flags[1] in ('default', 'auto', 'bypassPermissions')
+                flags = flags[2:]
+            assert flags == presets[sys.argv[2]][1:]
         fixture()
     else:
         test()

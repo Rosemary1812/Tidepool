@@ -63,6 +63,9 @@ class LostConnection(Exception):
 class Adapter:
     def __init__(self):
         self.kernel = os.environ['PERSONAL_KERNEL']
+        self.permission_mode = os.environ.get('PERSONAL_PERMISSION_MODE', 'ask')
+        if self.permission_mode not in ('ask', 'auto', 'full'):
+            raise ValueError('未知的对话权限')
         self.binary = os.environ.get('PERSONAL_' + self.kernel.upper()) or self.kernel
         if self.kernel in acp.PRESETS or self.kernel == 'custom':
             self.binary, *self.args = acp.command(self.kernel)
@@ -112,6 +115,9 @@ class Adapter:
         self.proc.stdin.write(json.dumps(message) + '\n')
         self.proc.stdin.flush()
 
+    def report_permission(self, mode, detail=''):
+        emit('permission_mode', mode=mode, detail=detail)
+
     def approval(self, method, detail, callback):
         key = str(uuid.uuid4())
         self.approvals[key] = callback
@@ -147,6 +153,11 @@ class Adapter:
         emit('message_update', assistantMessageEvent={'type': 'text_delta', 'delta': chunk})
 
     def codex(self, message, system):
+        policy, reviewer, sandbox, expected_sandbox = {
+            'ask': ('on-request', 'user', 'read-only', 'readOnly'),
+            'auto': ('on-request', 'auto_review', 'workspace-write', 'workspaceWrite'),
+            'full': ('never', 'user', 'danger-full-access', 'dangerFullAccess'),
+        }[self.permission_mode]
         self.start(['app-server'])
         params = {'clientInfo': {'name': 'personal_workspace', 'version': '1'},
                   'capabilities': {'experimentalApi': True}}
@@ -168,8 +179,8 @@ class Adapter:
                 raise RuntimeError(str(rpc['error'].get('message', rpc['error'])))
             if method is None and rid == 'init':
                 self.send(method='initialized', params={})
-                options = {'cwd': os.getcwd(), 'approvalPolicy': 'on-request',
-                           'approvalsReviewer': 'user', 'sandbox': 'workspace-write',
+                options = {'cwd': os.getcwd(), 'approvalPolicy': policy,
+                           'approvalsReviewer': reviewer, 'sandbox': sandbox,
                            'developerInstructions': system}
                 saved = json.loads(self.state.read_text()) if self.state.exists() else {}
                 if saved.get('tool_schema') == self.tool_schema:
@@ -179,7 +190,15 @@ class Adapter:
                     options['dynamicTools'] = [dict(tool, type='function') for tool in schema()]
                     self.send(id='thread', method='thread/start', params=options)
             elif method is None and rid == 'thread':
-                thread = rpc['result']['thread']['id']
+                result = rpc['result']
+                actual_reviewer = result.get('approvalsReviewer', 'user')
+                if actual_reviewer == 'guardian_subagent':
+                    actual_reviewer = 'auto_review'
+                if (result.get('approvalPolicy') != policy or actual_reviewer != reviewer
+                        or result.get('sandbox', {}).get('type') != expected_sandbox):
+                    raise RuntimeError('Codex 返回的实际权限与所选模式不符，本轮未发送')
+                self.report_permission(self.permission_mode)
+                thread = result['thread']['id']
                 self.save(thread)
                 turn_requested = True
                 self.send(id='turn', method='turn/start', params={
@@ -226,8 +245,25 @@ class Adapter:
                     '--append-system-prompt', system, '--strict-mcp-config', '--mcp-config',
                     json.dumps(mcp), '--allowedTools',
                     ','.join('mcp__personal__' + t['name'] for t in schema())]
+            native = {'ask': 'manual', 'auto': 'auto', 'full': 'bypassPermissions'}[self.permission_mode]
+            args += ['--permission-mode', native]
             args += ['--resume' if self.state.exists() else '--session-id', self.binding]
             self.start(args)
+            self.send(type='control_request', request_id='permission', request={
+                'subtype': 'set_permission_mode', 'mode': native})
+            deadline = time.monotonic() + 30
+            while True:
+                reply = self.receive(deadline)
+                if reply is None:
+                    return
+                ack = reply.get('response', {})
+                if reply.get('type') == 'control_response' and ack.get('request_id') == 'permission':
+                    effective = (ack.get('response') or {}).get('mode')
+                    if ack.get('subtype') != 'success' or not (
+                            effective == native or (native == 'manual' and effective == 'default')):
+                        raise RuntimeError('Claude 未确认所选权限，本轮未发送：' + str(ack.get('error') or effective))
+                    break
+            self.report_permission(self.permission_mode)
             self.send(type='user', session_id=self.binding,
                       message={'role': 'user', 'content': message}, parent_tool_use_id=None)
             while True:

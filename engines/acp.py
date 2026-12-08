@@ -51,6 +51,7 @@ class AcpTurn:
         self.tools = {}
         self.sequence = 0
         self.auth = []
+        self.effective_permission = None
 
     def send(self, **rpc):
         self.adapter.send(jsonrpc='2.0', **rpc)
@@ -70,6 +71,9 @@ class AcpTurn:
         if self.adapter.cancelled or len(once) != 1:
             answer(False)
         else:
+            if self.effective_permission == 'full':
+                answer(True)
+                return
             self.adapter.approval('ACP 工具授权', {**detail, 'option': once[0]['name']}, answer)
 
     def request(self, method, params):
@@ -127,6 +131,65 @@ class AcpTurn:
             info = self.request(method, config)
         return info
 
+    def configure_permission(self, info, session):
+        wanted = self.adapter.permission_mode
+        native_modes = {
+            'goose': ('approve', 'smart_approve', 'auto'),
+            'kimi': ('default', 'yolo', 'auto'),
+            'devin': ('ask', 'smart', 'bypass'),
+            'copilot': ('off', 'auto', 'on'),
+            'qwen': ('default', 'auto', 'yolo'),
+            'antigravity': ('default', 'auto', 'default'),
+            'gemini': ('default', None, 'yolo'),
+        }
+        if self.adapter.kernel == 'grok':
+            self.effective_permission = wanted
+            self.adapter.report_permission(wanted, '已设置 Grok 启动权限')
+            return
+        aliases = dict(zip(('ask', 'auto', 'full'), (
+            (mode,) if mode else () for mode in native_modes.get(self.adapter.kernel, ())),
+        )) if self.adapter.kernel in native_modes else {
+            'ask': ('manual', 'ask'),
+            'auto': (),
+            'full': ('full-access', 'bypassPermissions', 'yolo'),
+        }
+        # ACP has no standard permission-mode IDs. Only use a mode selector
+        # offering recognizable permission choices, never a model selector.
+        selectors = []
+        for option in info.get('configOptions', []):
+            if option.get('category') not in ('mode', 'permission', 'permissions') and option['id'] not in (
+                    'mode', 'permission_mode', 'permissionMode', 'approval_mode'):
+                continue
+            choices = [choice.get('value') for group in option.get('options', [])
+                       for choice in group.get('options', [group])]
+            selectors.append((option['id'], choices))
+        modes = info.get('modes') or {}
+        selectors.append((None, [m['id'] for m in modes.get('availableModes', [])]))
+        for effective in ([wanted, 'ask'] if wanted == 'auto' else [wanted]):
+            for config_id, choices in selectors:
+                target = next((v for v in aliases[effective] if v in choices), None)
+                if target is None:
+                    continue
+                if config_id is None:
+                    self.request('session/set_mode', {'sessionId': session, 'modeId': target})
+                else:
+                    result = self.request('session/set_config_option', {
+                        'sessionId': session, 'configId': config_id, 'value': target})
+                    if not any(o['id'] == config_id and o.get('currentValue') == target
+                               for o in result.get('configOptions', [])):
+                        raise ValueError('内核未确认所选权限，本轮未发送')
+                detail = '此内核没有自动审批，本轮需要确认' if effective != wanted else ''
+                if self.adapter.kernel == 'devin' and target == 'ask':
+                    detail = 'Devin 的询问模式仅回答问题，不修改代码'
+                self.effective_permission = effective
+                self.adapter.report_permission(effective, detail)
+                return
+        if wanted == 'full':
+            self.effective_permission = 'full'
+            self.adapter.report_permission('full', '自动批准内核发来的一次性请求，内核自身的限制仍有效')
+            return
+        raise ValueError('当前 ACP 内核未提供可确认的受限权限模式，本轮未发送')
+
     def select_model(self, info, session, model):
         if model:
             option = next((o for o in info.get('configOptions', []) if o.get('category') == 'model' or o['id'] == 'model'), None)
@@ -139,7 +202,11 @@ class AcpTurn:
 
     def run(self, message, system, address):
         adapter = self.adapter
-        adapter.start(adapter.args)
+        args = adapter.args
+        if adapter.kernel == 'grok':
+            native = {'ask': 'default', 'auto': 'auto', 'full': 'bypassPermissions'}[adapter.permission_mode]
+            args = ['--permission-mode', native, *args]
+        adapter.start(args)
         init = self.initialize()
         config = {'cwd': os.getcwd(), 'mcpServers': [{
             'name': 'tidepool', 'command': sys.executable, 'args': [
@@ -164,6 +231,7 @@ class AcpTurn:
         history = state.get('history', '')
         adapter.save(session, history=history)
         self.select_model(info, session, os.environ.get('PERSONAL_ACP_MODEL'))
+        self.configure_permission(info, session)
         result = self.request('session/prompt', {'sessionId': session, 'prompt': [
             {'type': 'text', 'text': system}, {'type': 'text', 'text': message}]})
         reason = result.get('stopReason')
