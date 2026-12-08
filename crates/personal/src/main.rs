@@ -1,3 +1,4 @@
+mod connection;
 mod genui;
 mod model;
 mod presentation;
@@ -44,6 +45,11 @@ struct Database {
     conn: Connection,
     state: Workspace,
 }
+#[derive(Default)]
+struct ConnectionCheck {
+    latest_attempt: String,
+    verified: Option<(String, Settings)>,
+}
 #[derive(Clone)]
 struct App {
     db: Arc<Mutex<Database>>,
@@ -51,6 +57,7 @@ struct App {
     address: String,
     tokens: Arc<Mutex<HashMap<String, String>>>,
     controls: Arc<Mutex<HashMap<String, mpsc::Sender<runtime::Control>>>>,
+    connections: Arc<Mutex<HashMap<String, ConnectionCheck>>>,
 }
 impl App {
     fn edit<T>(&self, f: impl FnOnce(&mut Workspace) -> Result<T, String>) -> Result<T, String> {
@@ -69,6 +76,16 @@ impl App {
         Ok(result)
     }
     fn wake(&self, aid: &str) {
+        if !self
+            .db
+            .lock()
+            .unwrap()
+            .state
+            .member(aid)
+            .is_ok_and(|m| m.setup() == "ready")
+        {
+            return;
+        }
         let mut controls = self.controls.lock().unwrap();
         if controls.contains_key(aid) {
             return;
@@ -149,14 +166,70 @@ impl App {
                 self.wake(&aid);
                 Ok(json!(true))
             }
-            "settings" => {
+            "discover_agents" => {
+                let settings = snapshot()?.settings;
+                Ok(json!(connection::discover(&settings)?))
+            }
+            "connect_agent" => {
+                let mut settings: Settings =
+                    serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+                model::kernel(&settings.kernel)?;
+                settings.validate_acp()?;
+                if !PathBuf::from(&settings.workspace).is_dir() {
+                    return Err("工作目录无效".into());
+                }
+                // Naming follows the connection check and does not affect the engine configuration.
+                settings.name.clear();
+                let proof = id();
+                {
+                    let mut connections = self.connections.lock().unwrap();
+                    if self.db.lock().unwrap().state.member(&aid)?.setup() == "ready" {
+                        return Err("这个助手已经完成连接".into());
+                    }
+                    connections.entry(aid.clone()).or_default().latest_attempt = proof.clone();
+                }
+                connection::probe(&settings)?;
+                let mut connections = self.connections.lock().unwrap();
+                let check = connections
+                    .get_mut(&aid)
+                    .filter(|check| check.latest_attempt == proof)
+                    .ok_or("已选择其他连接")?;
+                check.verified = Some((proof.clone(), settings));
+                Ok(json!(proof))
+            }
+            "settings" | "complete_setup" => {
                 let settings: Settings =
                     serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
                 model::kernel(&settings.kernel)?;
+                settings.validate_acp()?;
                 if settings.name.trim().is_empty() || !PathBuf::from(&settings.workspace).is_dir() {
                     return Err("名字或工作目录无效".into());
                 }
+                let completing = method == "complete_setup";
+                if completing {
+                    let connections = self.connections.lock().unwrap();
+                    let (proof, probed) = connections
+                        .get(&aid)
+                        .and_then(|check| check.verified.as_ref())
+                        .ok_or("请重新连接本地 Agent")?;
+                    let mut proposed = settings.clone();
+                    proposed.name.clear();
+                    if Some(proof.as_str()) != args["connection"].as_str() || &proposed != probed {
+                        return Err("连接配置已更改，请重新连接".into());
+                    }
+                }
                 self.edit(|w| {
+                    let member = w.member(&aid)?;
+                    if completing {
+                        if member.setup() == "ready" {
+                            return Err("这个助手已经完成连接".into());
+                        }
+                        if member.setup() == "migration" && settings.name != member.settings.name {
+                            return Err("迁移时请保留助手的原名".into());
+                        }
+                    } else if member.setup() != "ready" {
+                        return Err("请先完成本地 Agent 的连接".into());
+                    }
                     if w.members
                         .values()
                         .any(|m| m.id != aid && m.settings.name == settings.name)
@@ -168,7 +241,15 @@ impl App {
                     if a.queue.iter().any(|q| q.status == "sending") {
                         return Err("请等待当前回合结束后切换设置".into());
                     }
-                    if a.settings.kernel != settings.kernel {
+                    let changed_command = settings.kernel == "custom"
+                        && (a.settings.acp_command != settings.acp_command
+                            || a.settings.acp_args != settings.acp_args);
+                    let restore_default_model = !a.settings.acp_model.is_empty() && settings.acp_model.is_empty();
+                    if a.settings.kernel != settings.kernel
+                        || a.settings.workspace != settings.workspace
+                        || changed_command
+                        || restore_default_model
+                    {
                         a.session = id();
                         let context = a.messages.iter().rev().take(24).collect::<Vec<_>>();
                         let context = context
@@ -194,8 +275,13 @@ impl App {
                     a.settings = settings;
                     a.status = "idle".into();
                     a.error.clear();
-                    Ok(json!(true))
-                })
+                    Ok(())
+                })?;
+                if completing {
+                    self.connections.lock().unwrap().remove(&aid);
+                    self.wake_pending();
+                }
+                Ok(json!(true))
             }
             "task_start" | "task_continue" => {
                 let out = self
@@ -409,7 +495,7 @@ impl App {
             .state
             .members
             .values()
-            .filter(|a| a.queue.iter().any(|q| q.status == "queued"))
+            .filter(|a| a.setup() == "ready" && a.queue.iter().any(|q| q.status == "queued"))
             .map(|a| a.id.clone())
             .collect::<Vec<_>>();
         for aid in ids {
@@ -431,9 +517,10 @@ fn review(args: &Value, t: &Task) -> Result<Value, String> {
 }
 fn personal_rule(file: &str, request: &Value) -> Result<Value, String> {
     use std::process::{Command, Stdio};
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../wuu")
-        .join(file);
+    let rules = std::env::var_os("PERSONAL_RULES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rules"));
+    let script = rules.join(file);
     let mut child = Command::new(std::env::var("PERSONAL_NODE").unwrap_or_else(|_| "node".into()))
         .arg(script)
         .stdin(Stdio::piped())
@@ -454,7 +541,82 @@ fn personal_rule(file: &str, request: &Value) -> Result<Value, String> {
     }
     Ok(result)
 }
+fn ensure_daemon() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
+
+    let root = data_dir();
+    fs::create_dir_all(&root)?;
+    // Multiple windows can launch together. Only this check and replacement are serialized.
+    let startup = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("startup.lock"))?;
+    startup.lock_exclusive()?;
+    let daemon_lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("daemon.lock"))?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let mut exiting = None;
+    while daemon_lock.try_lock_exclusive().is_err() {
+        if let Ok(raw) = fs::read(root.join("endpoint.json"))
+            && let Ok(endpoint) = serde_json::from_slice::<Endpoint>(&raw)
+            && exiting.as_ref() != Some(&endpoint.token)
+            && let Ok(snapshot) = call(&endpoint, "snapshot", json!({}))
+        {
+            if snapshot["setup"].is_string() {
+                return Ok(());
+            }
+            // Address this exact instance, even if another client has since replaced endpoint.json.
+            call(&endpoint, "daemon_exit", json!({})).map_err(|detail| {
+                format!("旧版后台暂时无法退出（{detail}）。请在旧版 Tidepool 中处理待确认的请求，等待当前任务结束后重试启动。")
+            })?;
+            exiting = Some(endpoint.token);
+        }
+        if Instant::now() >= deadline {
+            return Err("后台尚未就绪，请稍后重试启动。".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    FileExt::unlock(&daemon_lock)?;
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join("daemon.log"))?;
+    let mut child = Command::new(std::env::current_exe()?)
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .process_group(0)
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if request("snapshot", json!({})).is_ok_and(|state| state["setup"].is_string()) {
+            return Ok(());
+        }
+        if child.try_wait()?.is_some() || Instant::now() >= deadline {
+            return Err(format!(
+                "后台启动失败，请查看 {} 后重试。",
+                root.join("daemon.log").display()
+            )
+            .into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().nth(1).as_deref() == Some("ensure") {
+        if let Err(error) = ensure_daemon() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("rpc") {
         let method = std::env::args().nth(2).unwrap_or("snapshot".into());
         let args: Value = serde_json::from_str(&std::env::args().nth(3).unwrap_or("{}".into()))?;
@@ -496,6 +658,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         address: endpoint.address.clone(),
         tokens: Default::default(),
         controls: Default::default(),
+        connections: Default::default(),
     };
     app.edit(|_| Ok(()))?;
     let tmp = root.join("endpoint.tmp");
@@ -512,30 +675,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|h| h.value.as_str().strip_prefix("Bearer "))
             .unwrap_or("");
         let engine = app.tokens.lock().unwrap().get(auth).cloned();
-        let result = if auth != endpoint.token && engine.is_none() {
+        let body = if auth != endpoint.token && engine.is_none() {
             Err("连接认证失败".into())
         } else {
-            let mut body = Vec::new();
-            req.as_reader()
-                .take(2_000_001)
-                .read_to_end(&mut body)
-                .map_err(|e| e.to_string())
-                .and_then(|_| {
-                    if body.len() > 2_000_000 {
-                        return Err("请求过大".into());
-                    }
-                    let v: Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
-                    app.api(&text(&v, "method"), &v["args"], engine.as_deref())
-                })
+            read_rpc(&mut req)
         };
-        let response = match result {
-            Ok(v) => json!({"result":v}),
-            Err(e) => json!({"error":e}),
+        let request = match body {
+            Ok(v) => v,
+            Err(e) => {
+                respond(req, Err(e));
+                continue;
+            }
         };
-        let _ = req.respond(
-            Response::from_string(response.to_string())
-                .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
-        );
+        let method = text(&request, "method");
+        if method == "connect_agent" && engine.is_none() {
+            // A CLI handshake can take seconds. Keep snapshots and active engines responsive.
+            let app = app.clone();
+            std::thread::spawn(move || respond(req, app.api(&method, &request["args"], None)));
+        } else {
+            respond(req, app.api(&method, &request["args"], engine.as_deref()));
+        }
     }
     Ok(())
+}
+
+fn read_rpc(req: &mut tiny_http::Request) -> Result<Value, String> {
+    let mut body = Vec::new();
+    req.as_reader()
+        .take(2_000_001)
+        .read_to_end(&mut body)
+        .map_err(|e| e.to_string())?;
+    if body.len() > 2_000_000 {
+        return Err("请求过大".into());
+    }
+    serde_json::from_slice(&body).map_err(|e| e.to_string())
+}
+
+fn respond(req: tiny_http::Request, result: Result<Value, String>) {
+    let response = match result {
+        Ok(v) => json!({"result":v}),
+        Err(e) => json!({"error":e}),
+    };
+    let _ = req.respond(
+        Response::from_string(response.to_string())
+            .with_header(Header::from_bytes("Content-Type", "application/json").unwrap()),
+    );
 }

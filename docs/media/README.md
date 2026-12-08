@@ -1,6 +1,6 @@
 # Media presentations
 
-Agents call `present_files` through the same tool registry used by Pi, the embedded Wuu engine, Codex dynamic tools and Claude MCP:
+Agents call `present_files` through the same tool registry used by Pi, Codex dynamic tools and MCP clients such as Claude:
 
 ```json
 {"files":[{"path":"results/chart.png"},{"path":"results/demo.mp4"}],"caption":"Results"}
@@ -20,7 +20,7 @@ Images and GIFs appear inline. Clicking an image opens that presentation's galle
 
 The record is stored in the existing SQLite workspace transaction. Assistant presentations inherit the active turn's reply and delegated-task identity. Tool responses contain `messageId` and `presentationId`. Unknown kinds/versions and malformed payloads display a fallback while retaining message text. GenUI is implemented separately in PR #5 using the same record envelope.
 
-Codex registers dynamic tools when starting a native thread. The adapter saves a hash of the schema with its native binding. After a schema update it starts a new native thread with the most recent 24 conversation texts in context; the old transcript remains on disk and all Tidepool messages remain visible. This avoids silently resuming an old tool list. Pi, Wuu and Claude load the shared registry for each process/turn.
+Codex registers dynamic tools when starting a native thread. The adapter saves a hash of the schema with its native binding. After a schema update it starts a new native thread with the most recent 24 conversation texts in context; the old transcript remains on disk and all Tidepool messages remain visible. This avoids silently resuming an old tool list. Pi and Claude load the shared registry for each process/turn.
 
 ## Repeatable verification
 
@@ -30,8 +30,6 @@ From the repository root, with the documented Rust/nsh toolchain installed:
 scripts/personal test
 scripts/personal check
 python3 tests/presentation.py -v
-./wuu/build.sh
-python3 tests/media_live.py wuu
 python3 tests/media_live.py codex
 python3 tests/media_live.py claude
 ```
@@ -63,4 +61,4 @@ The previous Tidepool layout gave each file a tall card and used fixed-width ima
 
 ## Scope
 
-This change targets the main branch's Pi/Wuu/Codex/Claude integrations. ACP presets are in separate PR #4 and have not been validated here. No pipi code was copied; its presentation behavior was used as a reference. Stored files currently follow the workspace lifetime; automatic attachment garbage collection is not included.
+ACP presets also use the shared tool registry. Live ACP media presentation was not exercised in the recorded validation. No pipi code was copied; its presentation behavior was used as a reference. Stored files currently follow the workspace lifetime; automatic attachment garbage collection is not included.

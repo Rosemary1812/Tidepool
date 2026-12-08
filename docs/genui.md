@@ -1,6 +1,6 @@
 # Agent-generated interactive pages
 
-`present_ui` accepts self-contained HTML/CSS/JavaScript, a short `title`, optional JSON `state`, and optional `ui_id`. It does not prescribe a component vocabulary. The shared tool catalog exposes it to Pi extensions, Codex dynamic tools, Claude MCP, and the bundled Wuu adapter. Restart an existing engine connection to load the new catalog. Only Codex has been exercised with a real model for this change; see PR validation for the remaining engines.
+`present_ui` accepts self-contained HTML/CSS/JavaScript, a short `title`, optional JSON `state`, and optional `ui_id`. It does not prescribe a component vocabulary. The shared tool catalog exposes it to Pi extensions, Codex dynamic tools, Claude MCP, and ACP clients using the workspace MCP server. Restart an existing engine connection to load the new catalog. Only Codex has been exercised with a real model for this change; see PR validation for the remaining engines.
 
 ```json
 {

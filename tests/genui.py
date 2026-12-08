@@ -3,10 +3,17 @@ import json
 import unittest
 import urllib.request
 from recovery import Recovery
+from local_setup import custom
 
 class GenUI(Recovery):
- def test_genui_lifecycle(self):
+ def start_workspace(self):
   self.start()
+  settings=custom(self.snapshot()['settings'])
+  proof=self.rpc('connect_agent',settings)
+  self.rpc('complete_setup',{**settings,'name':'小满','connection':proof})
+
+ def test_genui_lifecycle(self):
+  self.start_workspace()
   view=self.snapshot(); aid=view['selected_agent_id']
   self.rpc('settings',dict(view['settings'],kernel='pi'))
   created=self.rpc('present_ui',dict(title='Budget',html='<input value="2">',state={'n':2}))
@@ -37,7 +44,7 @@ class GenUI(Recovery):
   self.assertEqual(len([m for m in self.snapshot()['messages'] if m['id']=='ui-event-event2']),1)
 
  def test_genui_validation_and_expired_session(self):
-  self.start()
+  self.start_workspace()
   for fields in [dict(title='',html='x'),dict(title='x',html='x'*262145),dict(title='x',html='x',state='x'*24577),dict(title='x',html='x',ui_id='../escape'),dict(title='x',html='x',host='shell')]:
    with self.assertRaises(RuntimeError): self.rpc('present_ui',fields)
   created=self.rpc('present_ui',dict(title='Old session',html='<p>Old</p>'))
@@ -49,7 +56,7 @@ class GenUI(Recovery):
  def test_genui_engine_cannot_confirm(self):
   script=self.home/'fake-pi'
   script.write_text(script.read_text().replace("mode=(home/'pi-mode').read_text()", "(home/'engine-token').write_text(os.environ['PERSONAL_ENGINE_TOKEN'])\nmode=(home/'pi-mode').read_text()"))
-  self.start()
+  self.start_workspace()
   view=self.snapshot()
   self.rpc('settings',dict(view['settings'],kernel='pi'))
   self.rpc('chat',dict(id='start-engine',text='Initialize'))

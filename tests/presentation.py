@@ -1,6 +1,7 @@
 """Real daemon storage and recovery checks; no model account required."""
 import json
 import recovery
+from local_setup import custom
 import unittest
 
 class Presentation(unittest.TestCase):
@@ -52,6 +53,9 @@ class Presentation(unittest.TestCase):
 
  def test_attachment_preview_survives_draft_reload_and_send(self):
   self.start()
+  settings=custom(self.rpc('snapshot')['settings'])
+  proof=self.rpc('connect_agent',settings)
+  self.rpc('complete_setup',{**settings,'name':'小满','connection':proof})
   folder=self.home/'attachments'/'group';folder.mkdir(parents=True)
   path=folder/'input.gif';path.write_bytes(b'GIF89a')
   text='read attachment\n- `'+str(path)+'`'
@@ -75,6 +79,7 @@ for line in sys.stdin:
  with (root/'requests.jsonl').open('a') as f: f.write(json.dumps(v)+'\n')
  method=v.get('method')
  if method=='initialize': emit({'id':v['id'],'result':{}})
+ elif method=='account/read': emit({'id':v['id'],'result':{'requiresOpenaiAuth':False}})
  elif method in ('thread/start','thread/resume'):
   if method=='thread/start': assert 'present_files' in [t['name'] for t in v['params']['dynamicTools']]
   emit({'id':v['id'],'result':{'thread':{'id':'native-thread'}}})
@@ -90,7 +95,9 @@ for line in sys.stdin:
   (self.home/'item.txt').write_text('transport evidence')
   self.start()
   state=self.rpc('snapshot');settings=state['settings']
-  settings.update(kernel='codex',codex_path=str(fake),workspace=str(self.home));self.rpc('settings',settings)
+  settings.update(kernel='codex',codex_path=str(fake),workspace=str(self.home))
+  proof=self.rpc('connect_agent',settings)
+  self.rpc('complete_setup',{**settings,'name':'小满','connection':proof})
   for index in range(3):
    if index==2:
     binding=next((self.home/'agents').glob('*/codex-*.json'))
