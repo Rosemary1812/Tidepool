@@ -92,6 +92,8 @@ class Adapter:
                 'permission': 'ask',
             }
             env['OPENCODE_CONFIG_CONTENT'] = json.dumps(config)
+        if self.kernel == 'goose':
+            env['GOOSE_MODE'] = {'ask': 'approve', 'auto': 'smart_approve', 'full': 'auto'}[self.permission_mode]
         if self.kernel == 'dsh':
             env['DSH_PERMISSION_MODE'] = 'danger-full-access' if self.permission_mode == 'full' else 'read-only'
         self.proc = subprocess.Popen([self.binary] + args, stdin=subprocess.PIPE,

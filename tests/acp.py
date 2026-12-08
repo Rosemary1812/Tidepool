@@ -11,9 +11,37 @@ import shlex
 from agent_workspace import DAEMON, ROOT, connect_assistant, until
 
 
+# The peer's actual wire values differ by CLI. Keep these expectations
+# independent from the adapter map so a wrong value fails at session/prompt.
+PROFILES = {
+    'goose': ('approve', 'smart_approve', 'auto'),
+    'kimi': ('default', 'yolo', 'auto'),
+    'devin': ('ask', 'smart', 'bypass'),
+    'copilot': ('off', 'auto', 'on'),
+    'qwen': ('default', 'auto', 'yolo'),
+    'antigravity': ('default', 'auto', 'default'),
+    'gemini': ('default', 'default', 'yolo'),
+    'qoder': ('default', 'auto', 'bypass_permissions'),
+    'amp': (None, None, 'bypass'),
+    'opencode': ('tidepool-supervised', 'tidepool-supervised', 'build'),
+    'custom': ('ask', 'ask', 'full-access'),
+}
+CONFIG_IDS = {'copilot': 'allow_all', 'amp': 'permission', 'devin': 'mode', 'goose': 'mode'}
+
+
 def fixture():
     assert not os.environ.get('PERSONAL_ENGINE_TOKEN')
     mode = sys.argv[-1]
+    kernel = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] not in ('fresh','disconnect') else 'custom'
+    targets = PROFILES.get(kernel, (None, None, None))
+    choices = sorted({value for value in targets if value})
+    config_id = CONFIG_IDS.get(kernel)
+    selected = None
+    def config(value):
+        return {'id':config_id, 'category':'permissions' if kernel == 'copilot' else 'mode',
+                'type':'select', 'currentValue':value,
+                'options':[{'value':v,'name':v} for v in choices]}
+
     for line in sys.stdin:
         rpc = json.loads(line)
         method, params = rpc.get('method'), rpc.get('params', {})
@@ -33,17 +61,37 @@ def fixture():
             req = json.dumps({'jsonrpc':'2.0','id':0,'method':'tools/call','params':{'name':'agent_list','arguments':{}}})
             out = subprocess.check_output([bridge['command'], *bridge['args']], input=req+'\n', text=True)
             assert '小满' in json.loads(out)['result']['content'][0]['text']
-            result = {'sessionId':'fixture-session','modes':{'availableModes':[{'id':value,'name':value} for value in ('ask','manual','default','auto','smart','yolo','approve','smart_approve','bypass','off','on','tidepool-supervised','bypass_permissions')], 'currentModeId':'ask'}, 'models':{'availableModels':[{'modelId':'test','name':'Test'}], 'currentModelId':'test'}}
+            result = {'sessionId':'fixture-session', 'models':{'availableModels':[{'modelId':'test','name':'Test'}], 'currentModelId':'test'}}
+            if config_id:
+                result['configOptions'] = [config(choices[-1])]
+            elif choices:
+                result['modes'] = {'availableModes':[{'id':v,'name':v} for v in choices], 'currentModeId':choices[-1]}
             loaded = method == 'session/load'
         elif method == 'session/set_mode':
-            assert params['modeId'] in ('ask','manual','default','auto','smart','yolo','approve','smart_approve','bypass','off','on','tidepool-supervised','bypass_permissions')
+            selected = params['modeId']
+            assert not config_id and selected in choices
             result = {}
+        elif method == 'session/set_config_option':
+            selected = params['value']
+            assert config_id == params['configId'] and selected in choices
+            result = {'configOptions':[config(selected)]}
         elif method == 'session/set_model':
             assert params['modelId'] == 'test'
             result = {}
         elif method == 'session/prompt':
             assert params['sessionId'] == 'fixture-session'
             prompt_id = rpc['id']
+            prompt = params['prompt'][-1]['text']
+            if kernel != 'custom' and 'preset check ' in prompt:
+                wanted = prompt.rsplit('preset check ', 1)[1]
+                assert selected == targets[('ask','auto','full').index(wanted)], (kernel, wanted, selected)
+                if kernel == 'goose':
+                    assert os.environ['GOOSE_MODE'] == selected
+                if kernel == 'dsh':
+                    assert os.environ['DSH_PERMISSION_MODE'] == ('danger-full-access' if wanted == 'full' else 'read-only')
+                if kernel == 'opencode' and wanted != 'full':
+                    assert json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])['agent']['tidepool-supervised']['permission'] == 'ask'
+
             if params['prompt'][-1]['text'] == 'history check':
                 assert not loaded and 'False:reject_once' in params['prompt'][0]['text']
             if mode == 'disconnect':
@@ -115,14 +163,16 @@ def test():
                 rpc('settings', **{**settings, 'kernel':kernel})
                 for mode in ('ask', 'auto', 'full'):
                     rpc('set_permission', mode=mode)
-                    rpc('chat', id=kernel+'-'+mode, text='preset check')
+                    rpc('chat', id=kernel+'-'+mode, text='preset check '+mode)
                     if kernel == 'amp' and mode != 'full':
-                        until(lambda: '受限权限' in rpc('snapshot')['error'], 'Amp restricted mode blocked', 12)
+                        until(lambda: any(m['id'] == kernel+'-'+mode and m['status'] == 'failed'
+                                          for m in rpc('snapshot')['messages']), 'Amp restricted mode blocked', 12)
+                        assert '受限权限' in rpc('snapshot')['error']
                         continue
                     if mode != 'full':
                         approval = until(permission, kernel + ' permission', 12)
                         rpc('approval', id=approval['id'], decision='decline')
-                    restored = mode != 'ask' and kernel != 'dsh'
+                    restored = mode != 'ask' and kernel not in ('dsh','goose') and (kernel, mode) != ('opencode', 'full')
                     expected = f'{restored}:' + (
                         'allow_once' if mode == 'full' else 'reject_once')
                     until(lambda: rpc('snapshot')['messages'][-1]['text'] == expected,
@@ -159,6 +209,8 @@ if __name__ == '__main__':
             if sys.argv[2] == 'grok' and flags[:1] == ['--permission-mode']:
                 assert flags[1] in ('default', 'auto', 'bypassPermissions')
                 flags = flags[2:]
+            if sys.argv[2] == 'antigravity' and flags[-1:] == ['--dangerously-skip-permissions']:
+                flags = flags[:-1]
             assert flags == presets[sys.argv[2]][1:]
         fixture()
     else:

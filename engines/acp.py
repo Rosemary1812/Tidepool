@@ -136,7 +136,7 @@ class AcpTurn:
     def configure_permission(self, info, session):
         wanted = self.adapter.permission_mode
         native_modes = {
-            'opencode': ('tidepool-supervised', None, None),
+            'opencode': ('tidepool-supervised', None, 'build'),
             'goose': ('approve', 'smart_approve', 'auto'),
             'kimi': ('default', 'yolo', 'auto'),
             'devin': ('ask', 'smart', 'bypass'),
@@ -170,8 +170,11 @@ class AcpTurn:
         # offering recognizable permission choices, never a model selector.
         selectors = []
         for option in info.get('configOptions', []):
-            if option.get('category') not in ('mode', 'permission', 'permissions') and option['id'] not in (
-                    'mode', 'permission_mode', 'permissionMode', 'approval_mode'):
+            category = option.get('category')
+            if category and category not in ('mode', 'permission', 'permissions'):
+                continue
+            if not category and option['id'] not in (
+                    'mode', 'permission', 'permission_mode', 'permissionMode', 'approval_mode'):
                 continue
             choices = [choice.get('value') for group in option.get('options', [])
                        for choice in group.get('options', [group])]
@@ -195,6 +198,9 @@ class AcpTurn:
                                for o in result.get('configOptions', [])):
                         raise ValueError('内核未确认所选权限，本轮未发送')
                 detail = '此内核没有自动审批，本轮需要确认' if effective != wanted else ''
+                if self.adapter.kernel == 'antigravity' and effective == 'full':
+                    detail = ('已请求 Antigravity 完全访问，组织策略仍有效' if 'acp' in self.adapter.args
+                              else '自动批准内核发来的一次性请求，内核自身的限制仍有效')
                 if self.adapter.kernel == 'devin' and target == 'ask':
                     detail = 'Devin 的询问模式仅回答问题，不修改代码'
                 self.effective_permission = effective
@@ -226,6 +232,8 @@ class AcpTurn:
         if adapter.kernel == 'grok':
             native = {'ask': 'default', 'auto': 'auto', 'full': 'bypassPermissions'}[adapter.permission_mode]
             args = ['--permission-mode', native, *args]
+        if adapter.kernel == 'antigravity' and adapter.permission_mode == 'full' and 'acp' in args:
+            args = [*args, '--dangerously-skip-permissions']
         adapter.start(args)
         init = self.initialize()
         config = {'cwd': os.getcwd(), 'mcpServers': [{
@@ -233,8 +241,13 @@ class AcpTurn:
                 str(Path(__file__).with_name('workspace_tools.py').resolve()), address], 'env': []}]}
         state = json.loads(adapter.state.read_text()) if adapter.state.exists() else {}
         session = state.get('session')
-        if adapter.kernel == 'dsh' and state.get('permission_mode') != adapter.permission_mode:
-            # DSH restores a saved session's posture ahead of its process default.
+        posture_changed = state.get('permission_mode') != adapter.permission_mode
+        if adapter.kernel == 'opencode' and adapter.permission_mode == 'full' and posture_changed:
+            # The restricted process supplied a dedicated agent; it is absent
+            # from a fresh unrestricted process's config.
+            session = None
+        if adapter.kernel in ('dsh', 'goose') and posture_changed:
+            # These peers can restore a session's posture ahead of its process default.
             session = None
         capabilities = init.get('agentCapabilities', {})
         if session and capabilities.get('loadSession') is True:
