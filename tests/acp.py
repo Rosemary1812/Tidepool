@@ -40,6 +40,9 @@ def fixture():
             result = {}
         elif method == 'session/prompt':
             assert params['sessionId'] == 'fixture-session'
+            assert 'agent_documents' in params['prompt'][0]['text']
+            assert '# 记忆' in params['prompt'][0]['text']
+            assert '# 职责' in params['prompt'][0]['text']
             prompt_id = rpc['id']
             if params['prompt'][-1]['text'] == 'history check':
                 assert not loaded and 'False:reject_once' in params['prompt'][0]['text']
