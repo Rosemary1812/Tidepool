@@ -19,7 +19,7 @@ cp -R build/ui/. "$app/Contents/Resources/nsh/"
 resources="$app/Contents/Resources"
 mkdir -p "$resources/extensions" "$resources/engines"
 cp extensions/coordinator.mjs extensions/tools.json "$resources/extensions/"
-cp engines/agent.py engines/acp.py engines/connection.py engines/workspace_tools.py engines/memory_extract.py "$resources/engines/"
+cp engines/agent.py engines/acp.py engines/connection.py engines/workspace_tools.py "$resources/engines/"
 # Older incremental builds bundled the removed runtime in these locations.
 rm -rf "$resources/wuu"
 rm -f "$resources/personal-wuu"

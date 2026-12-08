@@ -1,6 +1,5 @@
 mod connection;
 mod documents;
-mod extraction;
 mod genui;
 mod model;
 mod presentation;
@@ -165,7 +164,6 @@ impl App {
                 let mid = required(args, "id")?;
                 let attachments = self.attachment_data(&message);
                 self.edit(|w| {
-                    let fresh = !w.member(&aid)?.messages.iter().any(|m| m.id == mid);
                     w.chat(
                         &aid,
                         mid.clone(),
@@ -192,7 +190,6 @@ impl App {
                             }
                         }
                     }
-                    if fresh { extraction::admit(&self.root,member,&mid); }
                     Ok(())
                 })?;
                 self.wake(&aid);
@@ -304,7 +301,6 @@ impl App {
                             a.queue.insert(0, handoff);
                         }
                     }
-                    if a.settings != settings { a.extraction.invalidate(); }
                     a.settings = settings;
                     a.status = "idle".into();
                     a.error.clear();
@@ -391,7 +387,6 @@ impl App {
                 Ok(json!(true))
             }
             "main_stop" => {
-                self.edit(|w| { w.member_mut(&aid)?.extraction.invalidate(); Ok(()) })?;
                 let mid = self.edit(|w| {
                     let pending: Vec<_> = w
                         .member(&aid)?
@@ -439,11 +434,6 @@ impl App {
                 })?;
                 self.wake(&aid);
                 Ok(json!(true))
-            }
-            "memory_extraction_status" => {
-                let db=self.db.lock().unwrap();
-                let member=db.state.member(&aid)?;
-                Ok(member.extraction.status(&member.settings.kernel))
             }
             "memory_read" => {
                 let db = self.db.lock().unwrap();
@@ -700,7 +690,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ep.write_all(&serde_json::to_vec(&endpoint)?)?;
     fs::rename(tmp, root.join("endpoint.json"))?;
     app.wake_pending();
-    extraction::start(app.clone());
     for mut req in server.incoming_requests() {
         let auth = req
             .headers()

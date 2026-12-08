@@ -23,8 +23,6 @@ pub struct Member {
     pub memories: Vec<Memory>,
     #[serde(default)]
     pub memory_records: Vec<Value>,
-    #[serde(default)]
-    pub extraction: crate::extraction::Extraction,
     pub queue: Vec<Input>,
     pub approvals: Vec<Approval>,
 }
@@ -41,7 +39,6 @@ impl Member {
             messages: vec![],
             memories: vec![],
             memory_records: vec![],
-            extraction: Default::default(),
             queue: vec![],
             approvals: vec![],
         }
@@ -326,7 +323,6 @@ impl Workspace {
             self.member_mut(aid)?
                 .enqueue(mid, body, text, "user", reply, None);
         }
-        self.member_mut(aid)?.extraction.invalidate();
         Ok(())
     }
     pub fn assign(
@@ -422,7 +418,6 @@ impl Workspace {
     }
     pub fn finish(&mut self, aid: &str, q: &Input, reply: &str, status: &str, reason: &str) {
         let a = self.members.get_mut(aid).unwrap();
-        a.extraction.finish(&q.id,status);
         if status == "unknown" && a.writes_project() {
             if let Ok(dir) = fs::canonicalize(&a.settings.workspace) {
                 self.uncertain_dirs.insert(dir, q.id.clone());
