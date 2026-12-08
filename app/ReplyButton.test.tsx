@@ -7,6 +7,7 @@ for (const colorScheme of ["light", "dark"] satisfies ("light" | "dark")[]) {
     expect(app.shows("id:reply-user-17")).toBe(false);
     await app.press("id:reply-assistant-17");
     await app.waitFor("id:reply-panel");
-    await app.press("关闭引用回复");
+    await app.press("返回主对话");
+    await app.waitUntil(() => !app.shows("id:reply-panel"));
   });
 }
