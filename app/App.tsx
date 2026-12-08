@@ -147,36 +147,33 @@ function AgentSetup(p: { agentId: string; initial: Settings; migration: boolean;
   </Scroll>;
 }
 function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
-  const name = signal(p.value.name), workspace = signal(p.value.workspace), pi = signal(p.value.piPath), codex = signal(p.value.codexPath), provider = signal(p.value.provider), model = signal(p.value.model);
+  const name = signal(p.value.name), pi = signal(p.value.piPath), codex = signal(p.value.codexPath), provider = signal(p.value.provider), model = signal(p.value.model);
   const duty = signal(p.value.duty), kernel = signal(p.value.kernel);
   const acpName = signal(p.value.acpName), acpCommand = signal(p.value.acpCommand);
   const acpArgs = signal(JSON.stringify(p.value.acpArgs)), acpModel = signal(p.value.acpModel);
   const isAcp = () => !["pi", "claude", "codex"].includes(kernel());
-  const advanced = signal(false), saving = signal(false), saved = signal(false), error = signal("");
+  const advanced = signal(false), choosingKernel = signal(false), saving = signal(false), saved = signal(false), error = signal("");
   async function save() {
     saving.set(true); error.set(""); saved.set(false);
     try {
       const args: unknown = kernel() === "custom" ? JSON.parse(acpArgs()) : p.value.acpArgs;
       if (!Array.isArray(args) || !args.every((arg: unknown) => typeof arg === "string")) throw new Error("参数需要填写 JSON 字符串数组");
-      await p.save({ ...p.value, acpArgs: args, acpName: acpName(), acpCommand: acpCommand().trim(), acpModel: acpModel().trim(), name: name().trim() || p.value.name, duty: duty().trim(), kernel: kernel(), workspace: workspace(), piPath: pi(), codexPath: codex(), provider: provider(), model: model() }); saved.set(true); p.close(); }
+      await p.save({ ...p.value, acpArgs: args, acpName: acpName(), acpCommand: acpCommand().trim(), acpModel: acpModel().trim(), name: name().trim() || p.value.name, duty: duty().trim(), kernel: kernel(), workspace: p.value.workspace, piPath: pi(), codexPath: codex(), provider: provider(), model: model() }); saved.set(true); p.close(); }
     catch (e) { error.set(String(e)); } finally { saving.set(false); }
   }
   const content = <>
     <If when={p.identity}><View style={row}><Text style={{ flex: 1, fontSize: 18, fontWeight: "600", color: c.text }}>Agent 身份</Text><Action label="关闭设置" icon="×" onPress={p.close} /></View></If>
     <View style={{ gap: 16 }}>
       <If when={p.identity} else={<View style={{ gap: 14 }}>
-        <Text style={{ fontSize: 12, color: c.muted }}>Agent 内核</Text>
-        <View style={{ ...row, flexWrap: "wrap" }}><Each of={Object.keys(kernelLabels)}>{k => <Action label={k() === "custom" && acpName() ? acpName() : kernelLabels[k()] ?? k()} primary={kernel() === k()} onPress={() => { if (kernel() !== k()) acpModel.set(""); kernel.set(k()); saved.set(false); }} />}</Each></View>
+        <Button testID="engine-settings" accessibilityLabel="运行引擎" onPress={() => advanced.set(!advanced())} style={{ ...row, paddingVertical: 12 }}><Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: c.text }}>运行引擎</Text><Text style={{ fontSize: 13, color: c.muted }}>{`${kernel() === "custom" && acpName() ? acpName() : kernelLabels[kernel()] ?? kernel()} · ${isAcp() ? acpModel() || "默认模型" : kernel() === "pi" ? model() || "默认模型" : "默认模型"}  ${advanced() ? "⌄" : "›"}`}</Text></Button>
+        <If when={advanced()}><View style={{ gap: 14 }}>
+        <Button accessibilityLabel="选择 Agent 内核" onPress={() => choosingKernel.set(!choosingKernel())} style={{ ...row, paddingVertical: 8 }}><Text style={{ flex: 1, fontSize: 13, color: c.text }}>Agent 内核</Text><Text style={{ fontSize: 13, color: c.muted }}>{`${kernelLabels[kernel()] ?? kernel()}  ${choosingKernel() ? "⌄" : "›"}`}</Text></Button>
+        <If when={choosingKernel()}><View style={{ ...row, flexWrap: "wrap" }}><Each of={Object.keys(kernelLabels)}>{k => <Action label={k() === "custom" && acpName() ? acpName() : kernelLabels[k()] ?? k()} primary={kernel() === k()} onPress={() => { if (kernel() !== k()) acpModel.set(""); kernel.set(k()); choosingKernel.set(false); saved.set(false); }} />}</Each></View></If>
         <If when={kernel() === "custom"}><View style={{ gap: 8 }}>
           <Field label="ACP 名称" value={acpName()} onChange={v => { acpName.set(v); saved.set(false); }} />
           <Field label="可执行文件" value={acpCommand()} onChange={v => { acpCommand.set(v); saved.set(false); }} />
           <Field label="启动参数（JSON 数组）" value={acpArgs()} onChange={v => { acpArgs.set(v); saved.set(false); }} />
         </View></If>
-        <Field label="工作目录" value={workspace()} onChange={v => { workspace.set(v); saved.set(false); }} />
-        <Action label="选择文件夹…" onPress={() => { void Personal.chooseWorkspace().then(path => { if (path) { workspace.set(path); saved.set(false); } }).catch(e => error.set(String(e))); }} />
-        <Text style={{ fontSize: 12, lineHeight: 19, color: c.muted }}>工具权限由所选 CLI 控制。内核发来的一次性授权请求会在聊天中显示。</Text>
-        <Action label={advanced() ? "收起模型与连接设置" : "模型与连接设置 ›"} onPress={() => advanced.set(!advanced())} />
-        <If when={advanced()}><View style={{ gap: 14 }}>
           <If when={isAcp()}><Field label="ACP 模型 ID" placeholder="留空使用 CLI 默认模型" value={acpModel()} onChange={v => { acpModel.set(v); saved.set(false); }} /></If>
           <If when={kernel() === "pi"}><Field label="Pi 程序路径" value={pi()} onChange={v => { pi.set(v); saved.set(false); }} /></If><If when={kernel() === "codex"}><Field label="Codex 程序路径" value={codex()} onChange={v => { codex.set(v); saved.set(false); }} /></If>
           <If when={kernel() === "pi"}><Field label="模型提供方" value={provider()} onChange={v => { provider.set(v); saved.set(false); }} placeholder="使用 Pi 默认配置" /><Field label="模型" value={model()} onChange={v => { model.set(v); saved.set(false); }} placeholder="使用 Pi 默认模型" /></If>
@@ -185,7 +182,7 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
       </View>}><View style={{ alignItems: "center", paddingBottom: 8 }}><Avatar mascot={p.mascot} size={80} state="idle" static /></View><Field label="职责" value={duty()} onChange={duty.set} /><Field label="名字" focus value={name()} onChange={name.set} /></If>
       <If when={error()}><Text style={{ fontSize: 13, color: "#b45147" }}>{error()}</Text></If>
     </View>
-    <Action label={saving() ? "正在保存…" : saved() ? "已保存" : "保存"} primary disabled={saving()} onPress={() => { void save(); }} />
+    <If when={p.identity || advanced()}><Action label={saving() ? "正在保存…" : saved() ? "已保存" : "保存"} primary disabled={saving()} onPress={() => { void save(); }} /></If>
   </>;
   return p.identity
     ? <Dialog testID="settings-panel" accessibilityLabel="编辑助手" onOpenChange={e => { if (!e.open) p.close(); }} backdropStyle={{ backgroundColor: "#00000025" }} style={{ width: 360, maxWidth: "92%", maxHeight: "85%", padding: 24, gap: 18, borderRadius: 24, backgroundColor: c.card }}>{content}</Dialog>
@@ -502,6 +499,7 @@ function App() {
         <View style={{ ...row, justifyContent: "flex-end" }}><Action label="关闭事项面板" icon="×" onPress={closePanel} /></View>
         <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 18 }}>
           <If when={selected()} else={<View style={{ gap: 20 }}>
+            <View style={{ alignItems: "center", gap: 10, paddingTop: 4, paddingBottom: 12 }}><Avatar mascot={agentMascot(agentId())} size={84} state={avatarActivity()} /><Text style={{ fontSize: 19, fontWeight: "600", color: c.text }}>{state()?.settings.name ?? ""}</Text></View>
             <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>最近活动</Text><If when={!tasks().length}><Text style={{ fontSize: 14, color: c.muted, paddingVertical: 8 }}>暂时没有新的待办</Text></If><Each of={tasks().slice(0, showAll() ? undefined : 5)}>{t => <TaskRow task={t} />}</Each><If when={tasks().length > 5}><Action label={showAll() ? "收起" : "查看全部"} onPress={() => showAll.set(!showAll())} /></If></View>
             <If when={state()?.setup === "ready"}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity={false} save={s => Personal.saveSettings(agentId(), s)} close={() => {}} /></If>
             <View style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 12, alignItems: "flex-start" }}><Action label="记住的事" onPress={() => panel.set("memory")} /></View>
