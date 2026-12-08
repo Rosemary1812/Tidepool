@@ -107,10 +107,14 @@ mod tests {
         update_memory(&root, &member, &current, "# 记忆\n\n- 新偏好\n").unwrap();
         assert!(update_memory(&root, &member, &current, "过时的更改").is_err());
         assert!(load(&root, &member).unwrap().memory.contains("新偏好"));
+        let profile = root.join("agents").join(&member.id).join("PROFILE.md");
+        let original_profile = fs::read_to_string(&profile).unwrap();
+        fs::write(&profile, format!("{original_profile}\n自定义身份描述\n")).unwrap();
         member.settings.name = "阿青".into();
         let updated_role = load(&root, &member).unwrap().profile;
         assert!(updated_role.contains("阿青"));
         assert!(!updated_role.contains("小满"));
+        assert!(updated_role.contains("自定义身份描述"));
         let other = Member::new(Settings::default());
         assert!(!load(&root, &other).unwrap().memory.contains("已修改"));
         fs::remove_file(&file).unwrap();

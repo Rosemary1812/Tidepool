@@ -595,7 +595,7 @@ mod tests {
         text(
             &w.create(
                 owner,
-                &json!({"name":name,"duty":"负责测试","kernel":kernel}),
+                &json!({"name":name,"kernel":kernel}),
             )
             .unwrap(),
             "id",
