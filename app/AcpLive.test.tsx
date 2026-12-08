@@ -5,6 +5,8 @@ test("choose Devin, approve a workspace tool and receive a delegated Claude repl
   const app = await open("./App.tsx", { platform: "macos", width: 1000, height: 780 });
   await app.waitFor("id:agent-小满");
   await app.press("id:avatar");
+  await app.press("id:engine-settings");
+  await app.press("选择 Agent 内核");
   await app.press("Devin");
   await app.press("保存");
   await app.waitFor("已保存");
