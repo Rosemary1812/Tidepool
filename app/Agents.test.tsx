@@ -34,7 +34,6 @@ test("permission selection follows the active conversation", async () => {
   const app = await open("./App.tsx", { platform: "macos", width: 1000, height: 780, reducedMotion: true });
   await app.waitFor("id:permission");
   await app.press("id:permission");
-  await app.screenshot(".local/chat-permissions-menu.png");
   await app.press("id:permission-auto");
   await app.waitFor("权限 · 自动审批 ▾");
   await app.press("id:agent-阿青");
@@ -44,6 +43,11 @@ test("permission selection follows the active conversation", async () => {
   await app.waitFor("权限 · 完全访问 ▾");
   await app.press("id:agent-小满");
   await app.waitFor("权限 · 自动审批 ▾");
+  await app.press("id:permission");
+  await app.press("id:permission-ask");
+  await app.waitFor("权限 · 需要确认 ▾");
+  await app.press("id:agent-阿青");
+  await app.waitFor("权限 · 完全访问 ▾");
   await app.press("id:permission");
   await app.press("id:permission-ask");
   await app.waitFor("权限 · 需要确认 ▾");

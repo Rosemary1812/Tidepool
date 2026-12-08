@@ -77,6 +77,10 @@ impl App {
         Ok(result)
     }
     fn approve_workspace(&self, aid: &str, token: &str, method: &str, args: &Value) -> Result<(), String> {
+        let live = || {
+            self.tokens.lock().unwrap().contains_key(token)
+                && self.db.lock().unwrap().state.member(aid).is_ok_and(|a| a.status == "running")
+        };
         let key = id();
         let (tx, rx) = mpsc::channel();
         self.workspace_approvals.lock().unwrap().insert(key.clone(), tx);
@@ -94,7 +98,7 @@ impl App {
             let deadline = std::time::Instant::now() + Duration::from_secs(240);
             loop {
                 if std::time::Instant::now() >= deadline { break Ok("expired"); }
-                if !self.tokens.lock().unwrap().contains_key(token) { break Ok("expired"); }
+                if !live() { break Ok("expired"); }
                 match rx.recv_timeout(Duration::from_millis(200)) {
                     Ok(true) => break Ok("accept"),
                     Ok(false) => break Ok("decline"),
@@ -111,7 +115,7 @@ impl App {
             }
             Ok(())
         })?;
-        if status != "accept" || !self.tokens.lock().unwrap().contains_key(token) {
+        if status != "accept" || !live() {
             return Err("用户未授权此操作或回合已结束".into());
         }
         Ok(())
@@ -733,8 +737,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .find(|h| h.field.equiv("Authorization"))
             .and_then(|h| h.value.as_str().strip_prefix("Bearer "))
-            .unwrap_or("");
-        let engine = app.tokens.lock().unwrap().get(auth).cloned();
+            .unwrap_or("").to_owned();
+        let engine = app.tokens.lock().unwrap().get(&auth).cloned();
         let body = if auth != endpoint.token && engine.is_none() {
             Err("连接认证失败".into())
         } else {
@@ -752,7 +756,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             && matches!(method.as_str(), "agent_create" | "task_start" | "task_continue" | "task_stop" | "task_review" | "memory_save")
             && app.db.lock().unwrap().state.member(aid).ok().and_then(|a| a.effective_permission) != Some(model::Permission::Full)
         {
-            let token = auth.to_owned();
+            let token = auth;
             let aid = aid.clone();
             let app = app.clone();
             std::thread::spawn(move || {

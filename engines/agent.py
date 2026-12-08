@@ -83,6 +83,17 @@ class Adapter:
 
     def start(self, args):
         env = {k: v for k, v in os.environ.items() if not k.startswith('PERSONAL_')}
+        if self.kernel == 'opencode' and self.permission_mode != 'full':
+            # OpenCode 1.x exposes primary agents as ACP modes. Its own
+            # permission evaluator processes this agent's last-match catch-all.
+            config = json.loads(env.get('OPENCODE_CONFIG_CONTENT') or '{}')
+            config.setdefault('agent', {})['tidepool-supervised'] = {
+                'mode': 'primary', 'description': 'Tidepool supervised conversation',
+                'permission': 'ask',
+            }
+            env['OPENCODE_CONFIG_CONTENT'] = json.dumps(config)
+        if self.kernel == 'dsh':
+            env['DSH_PERMISSION_MODE'] = 'danger-full-access' if self.permission_mode == 'full' else 'read-only'
         self.proc = subprocess.Popen([self.binary] + args, stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, text=True, env=env,
                                      start_new_session=True)
@@ -220,6 +231,12 @@ class Adapter:
             elif method in ('item/commandExecution/requestApproval', 'item/fileChange/requestApproval'):
                 self.approval(method, p, lambda accept, i=rid: self.send(
                     id=i, result={'decision': 'accept' if accept else 'decline'}))
+            elif method == 'item/permissions/requestApproval':
+                requested = p['permissions']
+                self.approval('Codex 请求本轮权限', p, lambda accept, i=rid, perms=requested:
+                              self.send(id=i, result={'permissions': {
+                                  key: value for key, value in perms.items() if value is not None
+                              } if accept else {}, 'scope': 'turn'}))
             elif rid is not None and method:
                 self.send(id=rid, error={'code': -32601, 'message': 'Unsupported Tidepool request'})
             elif method == 'item/agentMessage/delta':

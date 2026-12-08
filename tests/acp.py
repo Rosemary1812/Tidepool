@@ -33,10 +33,10 @@ def fixture():
             req = json.dumps({'jsonrpc':'2.0','id':0,'method':'tools/call','params':{'name':'agent_list','arguments':{}}})
             out = subprocess.check_output([bridge['command'], *bridge['args']], input=req+'\n', text=True)
             assert '小满' in json.loads(out)['result']['content'][0]['text']
-            result = {'sessionId':'fixture-session','modes':{'availableModes':[{'id':value,'name':value} for value in ('ask','manual','default','auto','smart','yolo','approve','smart_approve','bypass','off','on')], 'currentModeId':'ask'}, 'models':{'availableModels':[{'modelId':'test','name':'Test'}], 'currentModelId':'test'}}
+            result = {'sessionId':'fixture-session','modes':{'availableModes':[{'id':value,'name':value} for value in ('ask','manual','default','auto','smart','yolo','approve','smart_approve','bypass','off','on','tidepool-supervised','bypass_permissions')], 'currentModeId':'ask'}, 'models':{'availableModels':[{'modelId':'test','name':'Test'}], 'currentModelId':'test'}}
             loaded = method == 'session/load'
         elif method == 'session/set_mode':
-            assert params['modeId'] in ('ask','manual','default','auto','smart','yolo','approve','smart_approve','bypass','off','on')
+            assert params['modeId'] in ('ask','manual','default','auto','smart','yolo','approve','smart_approve','bypass','off','on','tidepool-supervised','bypass_permissions')
             result = {}
         elif method == 'session/set_model':
             assert params['modelId'] == 'test'
@@ -116,10 +116,14 @@ def test():
                 for mode in ('ask', 'auto', 'full'):
                     rpc('set_permission', mode=mode)
                     rpc('chat', id=kernel+'-'+mode, text='preset check')
+                    if kernel == 'amp' and mode != 'full':
+                        until(lambda: '受限权限' in rpc('snapshot')['error'], 'Amp restricted mode blocked', 12)
+                        continue
                     if mode != 'full':
                         approval = until(permission, kernel + ' permission', 12)
                         rpc('approval', id=approval['id'], decision='decline')
-                    expected = ('False:' if mode == 'ask' else 'True:') + (
+                    restored = mode != 'ask' and kernel != 'dsh'
+                    expected = f'{restored}:' + (
                         'allow_once' if mode == 'full' else 'reject_once')
                     until(lambda: rpc('snapshot')['messages'][-1]['text'] == expected,
                           kernel + ' ' + mode + ' result', 12)

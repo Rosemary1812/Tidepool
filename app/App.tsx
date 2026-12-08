@@ -346,9 +346,10 @@ function App() {
     if (inReply) replyDraft.set(value); else draft.set(value);
     try { Personal.saveDraft(key, value); } catch (e) { notice.set(String(e)); }
   }
+  const savingPermission = signal(false);
   async function send(inReply = false) {
     const original = inReply ? replyDraft() : draft(), value = original.trim(), key = inReply ? reply()?.id : agentId();
-    if (!key || !value || sending() || state()?.setup !== "ready") return;
+    if (!key || !value || savingPermission() || sending() || state()?.setup !== "ready") return;
     sending.set(true); notice.set("");
     try {
       await Personal.send(agentId(), Personal.newId(), value, inReply ? key : "");
@@ -417,7 +418,6 @@ function App() {
   function Composer(p: { inReply?: boolean }) {
     const height = signal(22);
     const menuFor = signal("");
-    const savingPermission = signal(false);
     const toggleId = p.inReply ? "reply-permission" : "permission";
     async function selectPermission(mode: typeof permissionChoices[number]["mode"]) {
       if (savingPermission()) return;
@@ -456,7 +456,7 @@ function App() {
           onCompositionChange={e => composing.set(e.composing)} multiline submitBehavior="submit" onSubmit={() => { void send(p.inReply); }} onContentSizeChange={e => height.set(Math.max(22, Math.min(132, e.size.height)))}
           style={{ flex: 1, height: height() + 10, paddingHorizontal: 4, paddingVertical: 5, fontSize: 16, lineHeight: 22, color: c.text, placeholderColor: c.muted }} />
         <If when={!busy() || hasDraft()}>
-          <Action id={p.inReply ? "reply-send" : "send"} label="发送消息" icon="↑" primary disabled={sending() || !hasDraft()} onPress={() => { void send(p.inReply); }} />
+          <Action id={p.inReply ? "reply-send" : "send"} label="发送消息" icon="↑" primary disabled={savingPermission() || sending() || !hasDraft()} onPress={() => { void send(p.inReply); }} />
         </If>
         <If when={busy()}>
           <Action id={p.inReply ? "reply-stop" : "stop"} label={stopping() ? "正在停止回复" : "停止回复"} icon="■" disabled={stopping()} onPress={() => { void act(() => Personal.stop(agentId())); }} />
