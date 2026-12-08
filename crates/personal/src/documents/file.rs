@@ -21,8 +21,14 @@ fn stamp(m: &fs::Metadata) -> String {
 
 pub(super) fn read(path: &Path) -> Result<Snapshot, String> {
     let read = || -> std::io::Result<Snapshot> {
-        let mut file = File::open(path)?;
+        let mut file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)?;
         let before = file.metadata()?;
+        if !before.is_file() {
+            return Err(std::io::Error::other("预期普通文档文件"));
+        }
         let mut bytes = Vec::new();
         (&mut file)
             .take((DOCUMENT_LIMIT + 1) as u64)
@@ -131,6 +137,15 @@ fn retire_previous(path: &Path, prefix: &str) -> Result<(), String> {
 }
 
 pub(super) fn replace(path: &Path, before: &Snapshot, content: &str) -> Result<(), String> {
+    replace_with(path, before, content, exchange)
+}
+
+fn replace_with(
+    path: &Path,
+    before: &Snapshot,
+    content: &str,
+    mut exchange: impl FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
     let name = path.file_name().unwrap().to_string_lossy();
     let prefix = format!(".{name}.previous-");
     retire_previous(path, &prefix)?;
@@ -242,6 +257,39 @@ mod tests {
                 .contains(".conflict-")
                 && fs::read_to_string(e.path()).unwrap() == "late edit")
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restoration_failure_names_both_surviving_versions() {
+        let dir = std::env::temp_dir().join(id());
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("MEMORY.md");
+        write_new(&path, "old").unwrap();
+        let before = read(&path).unwrap();
+        fs::write(&path, "external edit").unwrap();
+        let mut calls = 0;
+        let error = replace_with(&path, &before, "requested", |a, b| {
+            calls += 1;
+            if calls == 2 {
+                return Err(std::io::Error::other("simulated filesystem failure"));
+            }
+            exchange(a, b)
+        })
+        .unwrap_err();
+        let conflict = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().contains(".conflict-"))
+            .unwrap()
+            .path();
+        assert!(
+            error.contains("恢复外部编辑失败")
+                && error.contains(path.to_str().unwrap())
+                && error.contains(conflict.to_str().unwrap())
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), "requested");
+        assert_eq!(fs::read_to_string(conflict).unwrap(), "external edit");
         fs::remove_dir_all(dir).unwrap();
     }
 

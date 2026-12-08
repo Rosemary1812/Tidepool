@@ -43,23 +43,27 @@ def test(root):
     with running(root) as rpc:
         owner = rpc('snapshot')['main_agent_id']
     old_memory = 'fixture tea preference'
-    old_duty = '原有身份描述 A17'
+    old_duty = '只做摄影，不处理编程'
     with sqlite3.connect(root/'personal.sqlite') as db:
         state = json.loads(db.execute('SELECT body FROM agents_workspace').fetchone()[0])
         member = state['members'][owner]
-        member['settings'].update(name='小鱼', duty=old_duty, kernel='pi')
+        member['settings'].update(name='摄影助手', duty=old_duty, kernel='pi')
         member['memories'] = [{'id':'imported-id', 'text':old_memory, 'source':'archived source'}]
         db.execute('UPDATE agents_workspace SET body=?',[json.dumps(state)])
     directory = root/'agents'/owner
     directory.mkdir(parents=True,exist_ok=True)
     profile = directory/'PROFILE.md'
     # Simulate upgrading from the earlier PR build with a hand-edited, existing profile.
-    profile.write_text('# My profile\n<!-- tidepool-name:start -->\n小鱼\n<!-- tidepool-name:end -->\ncustom prose\n')
+    profile.write_text('# My profile\n<!-- tidepool-name:start -->\n摄影助手\n<!-- tidepool-name:end -->\ncustom prose\n')
     with running(root) as rpc:
         docs = rpc('context')['agent_documents']
-        assert old_duty in docs['profile'] and 'custom prose' in docs['profile']
-        profile.write_text(profile.read_text().replace(old_duty, 'edited manually'))
-        assert old_duty not in rpc('context')['agent_documents']['profile']
+        assert old_duty not in docs['profile'] and 'custom prose' in docs['profile']
+        settings = rpc('snapshot')['settings']
+        rpc('settings', **{**settings,'name':'程序助手'})
+        renamed = rpc('context')
+        assert renamed['name'] == '程序助手' and '程序助手' in renamed['agent_documents']['profile']
+        assert old_duty not in json.dumps(renamed, ensure_ascii=False)
+        assert 'custom prose' in renamed['agent_documents']['profile']
         initial = rpc('memory_read')
         assert old_memory in initial['content']
         assert rpc('snapshot')['memories'] == rpc('memory_list')
@@ -98,6 +102,7 @@ def test(root):
     with sqlite3.connect(root/'personal.sqlite') as db:
         state = json.loads(db.execute('SELECT body FROM agents_workspace').fetchone()[0])
         assert state['members'][owner]['memories'][0]['text'] == old_memory
+        assert state['members'][owner]['settings']['duty'] == old_duty
 
 
 if __name__ == '__main__':

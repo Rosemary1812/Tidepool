@@ -51,21 +51,33 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
                 profile_content.replace_range(begin..finish, &member.settings.name);
             }
         }
-        // Import existing custom roles into editable prose once, including name-only profiles
-        // created by earlier builds. Clearing the migrated prose is a permanent user edit.
+        // An intermediate draft appended the old settings duty. Remove only an append
+        // proved by that draft's marker and its exact pre-edit copy. User prose stays intact.
         let imported = dir.join(".legacy-duty-imported");
-        let duty = member.settings.duty.trim();
-        if !imported.exists()
-            && !duty.is_empty()
-            && duty != "协助用户安排和跟进工作"
-            && !profile_content.contains(duty)
-        {
-            profile_content.push_str(&format!("\n{duty}\n"));
+        if imported.is_file() {
+            let suffix = format!("\n{}\n", member.settings.duty.trim());
+            if let Some(prior) = original.strip_suffix(&suffix) {
+                for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+                    let entry = entry.map_err(|e| e.to_string())?;
+                    if entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".PROFILE.md.previous-")
+                        && file::read(&entry.path())?.content.as_deref() == Some(prior)
+                        && profile_content.ends_with(&suffix)
+                    {
+                        profile_content.truncate(profile_content.len() - suffix.len());
+                        break;
+                    }
+                }
+            }
         }
         if original != &profile_content {
             file::replace(&profile, &original_profile, &profile_content)?;
         }
-        initialize(&imported, "1\n")?;
+        if imported.exists() {
+            fs::rename(&imported, dir.join(".legacy-duty-reviewed")).map_err(|e| e.to_string())?;
+        }
     }
     let memory_content = file::read(&memory)?;
     let generation = dir.join(".memory-generation");
@@ -103,7 +115,8 @@ pub fn legacy_view(root: &Path, member: &Member) -> Result<Vec<Memory>, String> 
     }
     let file = file::read(&memory)?;
     let mut rows = Vec::new();
-    for (index, line) in file.content.unwrap_or_default().lines().enumerate() {
+    let content = file.content.ok_or_else(|| OVERSIZED.to_string())?;
+    for (index, line) in content.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -172,6 +185,27 @@ fn initialize(path: &Path, content: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repair_proven_duty_append_without_removing_user_authored_text() {
+        let root = std::env::temp_dir().join(id());
+        let member = Member::new(Settings {
+            name: "摄影助手".into(),
+            duty: "负责摄影".into(),
+            ..Settings::default()
+        });
+        let original = load(&root, &member).unwrap().profile;
+        let directory = root.join("agents").join(&member.id);
+        let profile = directory.join("PROFILE.md");
+        let with_duty = format!("{original}\n负责摄影\n");
+        file::replace(&profile, &file::read(&profile).unwrap(), &with_duty).unwrap();
+        initialize(&directory.join(".legacy-duty-imported"), "1\n").unwrap();
+        assert_eq!(load(&root, &member).unwrap().profile, original);
+        // The same words written independently by the user have no migration evidence.
+        fs::write(&profile, "我负责摄影，而且爱海洋。\n").unwrap();
+        assert!(load(&root, &member).unwrap().profile.contains("负责摄影"));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_replayed_add_cannot_revive_a_forgotten_fact() {

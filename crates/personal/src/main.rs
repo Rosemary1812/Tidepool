@@ -134,7 +134,13 @@ impl App {
             "snapshot" => {
                 let db = self.db.lock().unwrap();
                 let mut view = db.state.view(&aid)?;
-                view.memories = documents::legacy_view(&self.root, db.state.member(&aid)?)?;
+                match documents::legacy_view(&self.root, db.state.member(&aid)?) {
+                    Ok(rows) => view.memories = rows,
+                    Err(error) => {
+                        view.memories.clear();
+                        if view.error.is_empty() { view.error = error; }
+                    }
+                }
                 Ok(json!(view))
             }
             "present_ui" => self.present_ui(&aid, args),
