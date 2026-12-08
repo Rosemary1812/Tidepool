@@ -230,5 +230,31 @@
       ],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "present_ui",
+    "description": "展示自包含 HTML/CSS/JS 交互页面。必须将页面源码放在 html 中，不是固定组件协议。无网络、外部资源、文件、弹窗、表单导航或宿主权限；CSS/JS 内联，图片可用 data URI。页面按钮调用 window.tidepool.submit(action, data)，action 为字母开头的短标识，data 为最多 24 KB 的 JSON。用户在 Tidepool 确认后，操作和数据会回到你的原会话；本地调整不调用模型。window.tidepool.state 是初始/上次提交的 JSON 状态。ui_id 留空创建；使用返回的 ui_id 更新同一页面并开启下一次提交。每版仅能提交一次。标题必须提供可读摘要。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ui_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "html": {
+          "type": "string"
+        },
+        "state": {
+          "description": "恢复页面所需的 JSON 状态"
+        }
+      },
+      "required": [
+        "title",
+        "html"
+      ],
+      "additionalProperties": false
+    }
   }
 ]

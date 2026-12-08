@@ -5,6 +5,7 @@ import { Personal } from "personal/native";
 import { AttachmentPreview, Media } from "./Media";
 import avatar from "./assets/avatar.svg";
 import { mascotForAgent, type Mascot } from "./sea-mascots";
+import { GenUI } from "./GenUI";
 import { Avatar } from "./Avatar";
 import { avatarState } from "./avatar-state";
 
@@ -295,7 +296,7 @@ function App() {
           </If>
         </If>
       </View>
-      <Each of={p.message().content ?? []}>{content => <Media content={content()} />}</Each>
+      <Each of={p.message().content ?? []}>{content => <If when={content().kind === "ui"} else={<Media content={content()} />}><GenUI content={content} /></If>}</Each>
       <If when={p.message().relatedAgentId || p.message().relatedTaskId}><View style={row}>
         <If when={p.message().relatedAgentId}><Action label={agentName(p.message().relatedAgentId) ?? "打开 Agent"} onPress={() => openAgent(p.message().relatedAgentId)} /></If>
         <If when={p.message().relatedTaskId}><Action label="查看事项" onPress={() => { selected.set(p.message().relatedTaskId); followup.set(Personal.draft(`task-${selected()}`)); panel.set("profile"); }} /></If>

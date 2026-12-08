@@ -1,4 +1,5 @@
 mod connection;
+mod genui;
 mod model;
 mod presentation;
 mod runtime;
@@ -119,6 +120,7 @@ impl App {
                     | "memory_list"
                     | "memory_save"
                     | "present_files"
+                    | "present_ui"
             )
         {
             return Err("此操作只允许用户使用".into());
@@ -126,6 +128,8 @@ impl App {
         let snapshot = || self.db.lock().unwrap().state.view(&aid);
         match method {
             "snapshot" => Ok(json!(snapshot()?)),
+            "present_ui" => self.present_ui(&aid, args),
+            "ui_submit" => self.ui_submit(&aid, args),
             "present_files" => self.present_files(&aid, args),
             "attachment_preview" => Ok(self.attachment_data(&text(args, "text"))),
             "context" => {

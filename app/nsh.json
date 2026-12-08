@@ -4,5 +4,34 @@
   "id": "local.personal.nsh",
   "version": "0.1.0",
   "rust": "native",
-  "window": {"title": "Tidepool · Preview", "defaultSize": {"width": 1000, "height": 780}, "closeOnPress": false}
+  "window": {
+    "title": "Tidepool · Preview",
+    "defaultSize": {
+      "width": 1000,
+      "height": 780
+    },
+    "closeOnPress": false
+  },
+  "capabilities": {
+    "webview": {
+      "hosts": []
+    },
+    "application": true,
+    "picker": true,
+    "clipboard": true,
+    "openUrl": {
+      "schemes": [
+        "https",
+        "http",
+        "mailto"
+      ]
+    },
+    "windows": true,
+    "fs": {
+      "read": [
+        "${homeDir}"
+      ]
+    },
+    "audio": true
+  }
 }

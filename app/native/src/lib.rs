@@ -90,6 +90,12 @@ impl Personal {
     pub async fn send(agent_id: String, id: String, text: String, reply_to: String) -> Result<(), String> {
         call("chat", json!({"agentId":agent_id,"id":id,"text":text,"replyTo":reply_to})).await
     }
+    /// Submit one explicitly confirmed GenUI action to its owning session.
+    pub async fn submit_ui(agent_id: String, ui_id: String, revision: u32, event_id: String, action: String, data: String) -> Result<(), String> {
+        if data.len() > 24 * 1024 { return Err("页面数据超过 24 KB".into()); }
+        let data: Value = serde_json::from_str(&data).map_err(|e| e.to_string())?;
+        call("ui_submit", json!({"agentId":agent_id,"ui_id":ui_id,"revision":revision,"event_id":event_id,"action":action,"data":data})).await
+    }
     /// Interrupt the coordinator and cancel its pending inputs.
     pub async fn stop(agent_id: String) -> Result<(), String> {
         call("main_stop", json!({"agentId":agent_id})).await
@@ -223,4 +229,11 @@ fn safe_key(key: &str) -> String {
 #[native_module("personal/native")]
 fn native(registry: &mut Registry) {
     registry.module::<Personal>();
+}
+
+#[cfg(target_os = "macos")]
+mod genui;
+#[native_components(macos)]
+fn components(components: &nsh_platform_macos::Components) {
+    genui::register(components);
 }
