@@ -43,15 +43,29 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
         .content
         .clone()
         .unwrap_or_else(|| OVERSIZED.into());
-    let start = "<!-- tidepool-name:start -->\n";
-    let end = "\n<!-- tidepool-name:end -->";
-    if let Some(begin) = profile_content.find(start).map(|n| n + start.len()) {
-        if let Some(finish) = profile_content[begin..].find(end).map(|n| n + begin) {
-            if profile_content[begin..finish] != member.settings.name {
+    if let Some(original) = &original_profile.content {
+        let start = "<!-- tidepool-name:start -->\n";
+        let end = "\n<!-- tidepool-name:end -->";
+        if let Some(begin) = original.find(start).map(|n| n + start.len()) {
+            if let Some(finish) = original[begin..].find(end).map(|n| n + begin) {
                 profile_content.replace_range(begin..finish, &member.settings.name);
-                file::replace(&profile, &original_profile, &profile_content)?;
             }
         }
+        // Import existing custom roles into editable prose once, including name-only profiles
+        // created by earlier builds. Clearing the migrated prose is a permanent user edit.
+        let imported = dir.join(".legacy-duty-imported");
+        let duty = member.settings.duty.trim();
+        if !imported.exists()
+            && !duty.is_empty()
+            && duty != "协助用户安排和跟进工作"
+            && !profile_content.contains(duty)
+        {
+            profile_content.push_str(&format!("\n{duty}\n"));
+        }
+        if original != &profile_content {
+            file::replace(&profile, &original_profile, &profile_content)?;
+        }
+        initialize(&imported, "1\n")?;
     }
     let memory_content = file::read(&memory)?;
     let generation = dir.join(".memory-generation");
@@ -67,6 +81,46 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
             .map(|_| format!("{epoch}:{}", memory_content.version)),
         memory: memory_content.content.unwrap_or_else(|| OVERSIZED.into()),
     })
+}
+
+// Compatibility for old snapshot/list clients. SQLite contributes imported IDs only;
+// a removed Markdown entry can never return through its archived text or source quote.
+pub fn legacy_view(root: &Path, member: &Member) -> Result<Vec<Memory>, String> {
+    let dir = root.join("agents").join(&member.id);
+    let memory = dir.join("MEMORY.md");
+    if !memory.exists() {
+        return Ok(if dir.join(".initialized").exists() {
+            vec![]
+        } else {
+            member.memories.clone()
+        });
+    }
+    let mut ids = HashMap::new();
+    for item in member.memories.iter().rev() {
+        ids.entry(item.text.replace('\n', " "))
+            .or_insert_with(Vec::new)
+            .push(&item.id);
+    }
+    let file = file::read(&memory)?;
+    let mut rows = Vec::new();
+    for (index, line) in file.content.unwrap_or_default().lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let text = line.strip_prefix("- ").unwrap_or(line);
+        let id = ids
+            .get_mut(text)
+            .and_then(Vec::pop)
+            .cloned()
+            .unwrap_or_else(|| format!("markdown-line-{}", index + 1));
+        rows.push(Memory {
+            id,
+            text: text.into(),
+            source: String::new(),
+        });
+    }
+    Ok(rows)
 }
 
 pub fn update_memory(

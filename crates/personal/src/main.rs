@@ -120,6 +120,7 @@ impl App {
                     | "task_stop"
                     | "memory_list"
                     | "memory_save"
+                    | "memory_delete"
                     | "memory_read"
                     | "memory_update"
                     | "present_files"
@@ -130,7 +131,12 @@ impl App {
         }
         let snapshot = || self.db.lock().unwrap().state.view(&aid);
         match method {
-            "snapshot" => Ok(json!(snapshot()?)),
+            "snapshot" => {
+                let db = self.db.lock().unwrap();
+                let mut view = db.state.view(&aid)?;
+                view.memories = documents::legacy_view(&self.root, db.state.member(&aid)?)?;
+                Ok(json!(view))
+            }
             "present_ui" => self.present_ui(&aid, args),
             "ui_submit" => self.ui_submit(&aid, args),
             "present_files" => self.present_files(&aid, args),
@@ -435,31 +441,13 @@ impl App {
                 documents::update_memory(&self.root, db.state.member(&aid)?, revision, content)?;
                 Ok(json!(true))
             }
-            "memory_list" => Ok(json!(snapshot()?.memories)),
-            "memory_save" => {
-                let content = required(args, "text")?;
-                let source = required(args, "source")?;
-                self.edit(|w|{
-                    let a=w.member_mut(&aid)?;
-                    let (idx,msg)=a.messages.iter().enumerate().rev().find(|(_,m)|m.role=="user" && m.text.contains(&source))
-                        .ok_or("记忆来源必须引用该 Agent 收到的用户原话")?;
-                    let request=json!({"agent_id":aid,"session_id":a.session,"text":content,"source":source,"records":a.memory_records,
-                            "message":{"id":msg.id,"seq":idx+1,"role":msg.role,"text":msg.text,"at":msg.at.parse::<u64>().map_err(|_|"无效来源时间")?*1000}});
-                    let record=personal_rule("memory.mjs",&request)?["record"].clone();
-                    let mid=required(&record,"id")?;
-                    let memory=Memory{id:mid.clone(),text:content,source};
-                    a.memory_records.retain(|r|r["id"]!=mid);a.memory_records.push(record);
-                    a.memories.retain(|m|m.id!=mid);a.memories.push(memory.clone());
-                    Ok(json!(memory))
-                })
+            "memory_list" => {
+                let db = self.db.lock().unwrap();
+                Ok(json!(documents::legacy_view(&self.root, db.state.member(&aid)?)?))
             }
-            "memory_delete" => self.edit(|w| {
-                let mid = required(args, "id")?;
-                let a = w.member_mut(&aid)?;
-                a.memories.retain(|m| m.id != mid);
-                a.memory_records.retain(|r| r["id"] != mid);
-                Ok(json!(true))
-            }),
+            "memory_save" | "memory_delete" => Err(
+                "旧版记忆写入接口已停用。请用 memory_read 获取当前文档和 revision，再用 memory_update 保存修改。".into(),
+            ),
             "approval" => {
                 let mid = required(args, "id")?;
                 let decision = required(args, "decision")?;

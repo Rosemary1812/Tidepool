@@ -235,7 +235,7 @@
   },
   {
     "name": "memory_update",
-    "description": "用当前 revision 更新自己的长期记忆 Markdown。遇到版本冲突先调用 memory_read，核对后再修改。只保留有依据的个人长期偏好或背景，不要记录秘密或项目规则。",
+    "description": "用当前 revision 更新自己的长期记忆 Markdown。遇到版本冲突先调用 memory_read，核对后再修改。只保留有依据的个人长期偏好或背景，不要记录秘密或项目规则。忘记会移除当前长期记忆条目，聊天记录、旧库和本机恢复副本可能仍保留原文。",
     "inputSchema": {
       "type": "object",
       "properties": {
