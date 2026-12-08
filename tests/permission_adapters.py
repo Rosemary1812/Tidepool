@@ -37,6 +37,13 @@ class Negotiation(unittest.TestCase):
         turn.request.assert_called_once_with('session/set_mode', {'sessionId': 'new', 'modeId': 'approve'})
         self.assertEqual(turn.effective_permission, 'ask')
 
+    def test_python_kimi_yolo_is_never_used_for_automatic_review(self):
+        turn = self.turn('kimi', 'auto')
+        turn.configure_permission({'modes': {'availableModes': [
+            {'id': 'default'}, {'id': 'yolo'}]}}, 'kimi')
+        turn.request.assert_called_once_with('session/set_mode', {'sessionId': 'kimi', 'modeId': 'default'})
+        self.assertEqual(turn.effective_permission, 'ask')
+
     def test_custom_peer_with_only_model_config_cannot_claim_supervision(self):
         turn = self.turn('custom', 'ask')
         with self.assertRaisesRegex(ValueError, '受限权限'):

@@ -180,6 +180,9 @@ class AcpTurn:
         selectors.append((None, [m['id'] for m in modes.get('availableModes', [])]))
         for effective in ([wanted, 'ask'] if wanted == 'auto' else [wanted]):
             for config_id, choices in selectors:
+                if self.adapter.kernel == 'kimi' and effective == 'auto' and 'auto' not in choices:
+                    # Older Python Kimi labels unconditional approval "yolo".
+                    continue
                 target = next((v for v in aliases[effective] if v in choices), None)
                 if target is None:
                     continue

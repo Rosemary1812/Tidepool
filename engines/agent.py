@@ -111,6 +111,12 @@ class Adapter:
                 os.killpg(self.proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
+            except PermissionError:
+                # Darwin briefly reports EPERM while an exited leader is reaped.
+                try:
+                    self.proc.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    self.proc.terminate()
             try:
                 self.proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
@@ -232,11 +238,10 @@ class Adapter:
                 self.approval(method, p, lambda accept, i=rid: self.send(
                     id=i, result={'decision': 'accept' if accept else 'decline'}))
             elif method == 'item/permissions/requestApproval':
-                requested = p['permissions']
-                self.approval('Codex 请求本轮权限', p, lambda accept, i=rid, perms=requested:
-                              self.send(id=i, result={'permissions': {
-                                  key: value for key, value in perms.items() if value is not None
-                              } if accept else {}, 'scope': 'turn'}))
+                requested = {k: v for k, v in p['permissions'].items() if v is not None}
+                def grant(accepted, i=rid, permissions=requested):
+                    self.send(id=i, result={'permissions': permissions if accepted else {}, 'scope': 'turn'})
+                self.approval('Codex 请求本轮权限', p, grant)
             elif rid is not None and method:
                 self.send(id=rid, error={'code': -32601, 'message': 'Unsupported Tidepool request'})
             elif method == 'item/agentMessage/delta':
