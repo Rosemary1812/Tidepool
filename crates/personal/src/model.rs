@@ -75,6 +75,11 @@ impl Member {
     }
     pub fn summary(&self) -> Agent {
         Agent {
+            last_message: self.messages.iter().rev()
+                .find(|m| !m.text.trim().is_empty())
+                .map(|m| m.text.split_whitespace().collect::<Vec<_>>().join(" ")
+                    .chars().take(180).collect())
+                .unwrap_or_default(),
             id: self.id.clone(),
             name: self.settings.name.clone(),
             kernel: self.settings.kernel.clone(),
@@ -569,6 +574,17 @@ pub fn kernel(value: &str) -> Result<&str, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sidebar_preview_skips_empty_streams_and_bounds_unicode() {
+        let mut member = Member::new(Settings::default());
+        assert_eq!(member.summary().last_message, "");
+        member.messages.push(Message { text: "最近\n 回复\t内容".into(), ..Default::default() });
+        member.messages.push(Message { text: "  ".into(), status: "streaming".into(), ..Default::default() });
+        assert_eq!(member.summary().last_message, "最近 回复 内容");
+        member.messages.push(Message { text: "海".repeat(200), ..Default::default() });
+        assert_eq!(member.summary().last_message, "海".repeat(180));
+    }
+
     fn configured_workspace() -> Workspace {
         let mut w = Workspace::new(std::path::Path::new("/tmp"));
         let m = w.members.get_mut(&w.main).unwrap();

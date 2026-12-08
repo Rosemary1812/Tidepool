@@ -91,6 +91,8 @@ impl Settings {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Agent {
+    #[serde(default)]
+    pub last_message: String,
     pub id: String,
     pub name: String,
     pub duty: String,
