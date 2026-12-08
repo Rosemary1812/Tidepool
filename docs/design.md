@@ -31,3 +31,9 @@ The initial release targets macOS. Claude, reminders, automation, cloud sync, br
 Closing the window hides it and keeps work running. The tray can reopen it. Quitting the client also keeps the daemon running, stated in the tray menu. `rpc shutdown` requests all current turns to stop; `rpc daemon_exit` then closes an idle daemon. A local ad hoc signed `build/Personal.app` bundles the native development host, static UI bundle, daemon, extension and Codex credential resolver. It was launched and exercised directly. A production installer, automatic startup, notarized distribution, and cross-platform packaging are deferred.
 
 Attachments are copied locally and handed to the execution assistant through their saved paths. The coordinator does not itself inspect images.
+
+## Agent documents
+
+Each Agent's stable ID owns `agents/<id>/AGENT.md` and `MEMORY.md` under `PERSONAL_HOME`. The daemon loads them for each turn regardless of kernel or session. On first use, it imports that Agent's existing duty and saved memories without replacing existing files. The marked duty section in `AGENT.md` follows the duty setting; other text in the document is retained. `MEMORY.md` is context, not authority for external actions. The `memory_update` tool replaces it only when its expected previous contents match. The model is instructed to retain useful, supported facts and handle explicit corrections and forgetting; model compliance is not guaranteed.
+
+The legacy SQLite workspace and conversation transcripts are not erased by forgetting an entry in `MEMORY.md`. The initial import is one-way, and future reads use the Markdown document. Deleting an initialized document produces an error instead of silently recreating old memories. Back up these documents together with the workspace.
