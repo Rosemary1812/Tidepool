@@ -169,36 +169,6 @@
     }
   },
   {
-    "name": "memory_list",
-    "description": "查看自己为用户保存的偏好",
-    "inputSchema": {
-      "type": "object",
-      "properties": {},
-      "required": [],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "memory_save",
-    "description": "仅按用户明确要求记住；source 填用户原话",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "text": {
-          "type": "string"
-        },
-        "source": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "text",
-        "source"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
     "name": "present_files",
     "description": "Display local images/GIFs, video, audio and downloadable files in the conversation. Copies files to persistent storage. Paths are absolute or relative to your workspace. Call this tool to show deliverables, rather than merely mentioning their paths.",
     "inputSchema": {
@@ -253,6 +223,26 @@
       "required": [
         "title",
         "html"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "memory_update",
+    "description": "更新自己的长期记忆 Markdown。expected 必须是本轮上下文中的完整现有文档，content 是修改后的完整文档。记录有长期价值且有依据的信息；按用户要求纠正或忘记。不要记录秘密或把推测当事实。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "expected": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected",
+        "content"
       ],
       "additionalProperties": false
     }

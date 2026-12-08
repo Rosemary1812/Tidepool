@@ -120,6 +120,7 @@ impl App {
                     | "task_stop"
                     | "memory_list"
                     | "memory_save"
+                    | "memory_update"
                     | "present_files"
                     | "present_ui"
             )
@@ -140,7 +141,7 @@ impl App {
                     documents::load(&self.root, db.state.member(&aid)?)?
                 };
                 Ok(
-                    json!({"agent_documents":{"role": documents.role, "memory": documents.memory},"agent_id":aid,"name":s.settings.name,"duty":s.settings.duty,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"memories":s.memories,"agents":s.agents}),
+                    json!({"agent_documents":{"role": documents.role, "memory": documents.memory},"agent_id":aid,"name":s.settings.name,"duty":s.settings.duty,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
                 )
             }
             "agent_list" => Ok(json!(snapshot()?.agents)),
@@ -419,6 +420,13 @@ impl App {
                     Ok(())
                 })?;
                 self.wake(&aid);
+                Ok(json!(true))
+            }
+            "memory_update" => {
+                let expected = args["expected"].as_str().ok_or("缺少当前记忆文档")?;
+                let content = args["content"].as_str().ok_or("缺少新的记忆文档")?;
+                let db = self.db.lock().unwrap();
+                documents::update_memory(&self.root, db.state.member(&aid)?, expected, content)?;
                 Ok(json!(true))
             }
             "memory_list" => Ok(json!(snapshot()?.memories)),

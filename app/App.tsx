@@ -14,7 +14,7 @@ type Agent = State["agents"][number];
 type Message = State["messages"][number];
 type Task = State["tasks"][number];
 type Settings = State["settings"];
-type Panel = "closed" | "profile" | "identity" | "memory";
+type Panel = "closed" | "profile" | "identity";
 const dark = () => colorScheme() === "dark";
 const c = {
   get paper() { return dark() ? "#19191c" : "#faf9f7"; },
@@ -196,7 +196,7 @@ function App() {
   const compact = signal(false), searchOpen = signal(false), searchQuery = signal("");
   const migrating = signal(false);
   const agentId = signal(""), rosterOpen = signal(false), roster = signal<State["agents"]>([]);
-  const state = signal<State | null>(null), notice = signal(""), connectionError = signal(""), panel = signal<Panel>("closed"), selected = signal(""), memoryDraft = signal("");
+  const state = signal<State | null>(null), notice = signal(""), connectionError = signal(""), panel = signal<Panel>("closed"), selected = signal("");
   const draft = signal(""), reply = signal<Message | null>(null), replyDraft = signal(""), sending = signal(false), followup = signal("");
   const viewport = signal({ width: 1000, height: 780 }), showAll = signal(false), composing = signal(false), avatarFocused = signal(false);
   const avatarActivity = computed(() => avatarState(state(), sending(), Boolean(connectionError())));
@@ -284,7 +284,7 @@ function App() {
     rosterOpen.set(false); searchOpen.set(false); searchQuery.set("");
     if (agentId() === id) return;
     migrating.set(false); agentId.set(id); state.set(null); draft.set(Personal.draft(id)); reply.set(null);
-    panel.set("closed"); selected.set(""); notice.set(""); memoryDraft.set(""); void refresh();
+    panel.set("closed"); selected.set(""); notice.set(""); void refresh();
   }
   function closeSearch() { searchOpen.set(false); searchQuery.set(""); mainInput?.focus(); }
   function rosterState(a: Agent): AvatarState {
@@ -504,7 +504,6 @@ function App() {
           <If when={selected()} else={<View style={{ gap: 20 }}>
             <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>最近活动</Text><If when={!tasks().length}><Text style={{ fontSize: 14, color: c.muted, paddingVertical: 8 }}>暂时没有新的待办</Text></If><Each of={tasks().slice(0, showAll() ? undefined : 5)}>{t => <TaskRow task={t} />}</Each><If when={tasks().length > 5}><Action label={showAll() ? "收起" : "查看全部"} onPress={() => showAll.set(!showAll())} /></If></View>
             <If when={state()?.setup === "ready"}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity={false} save={s => Personal.saveSettings(agentId(), s)} close={() => {}} /></If>
-            <View style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 12, alignItems: "flex-start" }}><Action label="记住的事" onPress={() => panel.set("memory")} /></View>
           </View>}><TaskDetail task={task} /></If>
         </Scroll>
       </View>
@@ -542,11 +541,6 @@ function App() {
       <If when={state()?.setup === "ready"}><Composer inReply /></If>
     </Dialog></If>
     <If when={panel() === "identity" && state()}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity save={s => Personal.saveSettings(agentId(), s)} close={closePanel} /></If>
-    <If when={panel() === "memory"}><Dialog testID="memory-panel" accessibilityLabel="记忆" onOpenChange={e => { if (!e.open) closePanel(); }} backdropStyle={{ backgroundColor: "#00000025" }} style={{ width: 480, maxWidth: "92%", maxHeight: "80%", padding: 24, gap: 18, borderRadius: 24, backgroundColor: c.card }}>
-      <View style={row}><Text style={{ flex: 1, fontSize: 18, color: c.text }}>记住的事</Text><Action label="关闭记忆" icon="×" onPress={closePanel} /></View>
-      <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 12 }}><If when={!state()?.memories.length}><Text style={{ fontSize: 14, lineHeight: 22, color: c.muted }}>还没有记住的事。告诉我你的偏好，下次聊天时我会带上它。</Text></If><Each of={state()?.memories ?? []}>{m => <View style={{ gap: 4 }}><Text style={{ fontSize: 14, color: c.text }}>{m().text}</Text><Action label="忘记" onPress={() => { void act(() => Personal.removeMemory(agentId(), m().id)); }} /></View>}</Each></Scroll>
-      <Field label="希望我长期记住…" focus value={memoryDraft()} onChange={memoryDraft.set} /><Action label="记住" primary disabled={!memoryDraft().trim() || state()?.setup !== "ready"} onPress={() => { void act(async () => { await Personal.send(agentId(), Personal.newId(), `请记住：${memoryDraft()}`, ""); memoryDraft.set(""); closePanel(); }); }} />
-    </Dialog></If>
     </>}>
       <AgentSetup agentId={agentId()} initial={state()?.settings ?? defaultSettings} migration={state()?.setup === "migration"} mascot={agentMascot(agentId())} refresh={refresh} history={() => migrating.set(false)} />
     </If></If>

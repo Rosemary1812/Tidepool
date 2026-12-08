@@ -29,6 +29,20 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
     })
 }
 
+pub fn update_memory(root: &Path, member: &Member, expected: &str, content: &str) -> Result<(), String> {
+    if content.len() > 64 * 1024 { return Err("记忆文档不能超过 64 KiB".into()); }
+    let current = load(root, member)?;
+    if current.memory != expected { return Err("记忆文档已改变，请重新读取后再修改".into()); }
+    let dir = root.join("agents").join(&member.id);
+    let tmp = dir.join(format!(".memory-{}.tmp", id()));
+    initialize(&tmp, content)?;
+    if let Err(e) = fs::rename(&tmp, dir.join("MEMORY.md")) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
 fn initialize(path: &Path, content: &str) -> Result<(), String> {
     match OpenOptions::new()
         .write(true)
@@ -71,6 +85,10 @@ mod tests {
         member.session = id();
         assert!(load(&root, &member).unwrap().memory.contains("已修改"));
         assert!(!load(&root, &member).unwrap().memory.contains("喜欢中文"));
+        let current = load(&root, &member).unwrap().memory;
+        update_memory(&root, &member, &current, "# 记忆\n\n- 新偏好\n").unwrap();
+        assert!(update_memory(&root, &member, &current, "过时的更改").is_err());
+        assert!(load(&root, &member).unwrap().memory.contains("新偏好"));
         let other = Member::new(Settings::default());
         assert!(!load(&root, &other).unwrap().memory.contains("已修改"));
         fs::remove_file(&file).unwrap();
