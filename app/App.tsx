@@ -399,10 +399,10 @@ function App() {
         <If when={p.message().relatedTaskId}><Action label="查看事项" onPress={() => { selected.set(p.message().relatedTaskId); followup.set(Personal.draft(`task-${selected()}`)); panel.set("profile"); }} /></If>
       </View></If>
       <If when={(!p.thread && (!user() || count() > 0)) || pending()}><View style={{ ...row, gap: 6, marginTop: 5, paddingHorizontal: 4 }}>
-        <If when={!p.thread && (!user() || count() > 0)}><Button testID={`${user() ? "thread" : "reply"}-${p.message().id}`} accessibilityLabel={count() ? `${count()} 条回复` : "引用回复"} onPress={() => { void quote(p.message(), anchor); }}
-          style={{ minHeight: 26, minWidth: 40, paddingHorizontal: 8, justifyContent: "center", alignItems: "center", borderRadius: 10 }}
+        <If when={!p.thread && (!user() || count() > 0)}><Button testID={`${user() ? "thread" : "reply"}-${p.message().id}`} accessibilityLabel={count() ? `${count()} 条回复` : "引用回复"} onPress={() => { void quote(p.message(), anchor); }} tooltip={<Tooltip><Text>{count() ? `${count()} 条回复` : "引用回复"}</Text></Tooltip>}
+          style={{ minHeight: 28, minWidth: 28, paddingHorizontal: 6, justifyContent: "center", alignItems: "center", borderRadius: 8 }}
           focusVisibleStyle={{ backgroundColor: c.bubble, borderWidth: 1, borderColor: c.accent }} hoverStyle={{ backgroundColor: c.bubble }}>
-          <Text style={{ fontSize: 12, color: count() ? (dark() ? "#91b2ff" : c.accent) : (dark() ? c.muted : "#706b73") }}>{count() ? `${count()} 条回复` : "回复"}</Text>
+          <Text style={{ fontSize: count() ? 12 : 18, color: count() ? (dark() ? "#91b2ff" : c.accent) : (dark() ? c.muted : "#706b73") }}>{count() ? `${count()} 条回复` : "↩"}</Text>
         </Button></If>
         <If when={pending()}><Text style={{ fontSize: 11, color: c.muted }}>{status(p.message().status)}</Text></If>
       </View></If>
