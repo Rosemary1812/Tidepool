@@ -37,7 +37,9 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await app.press("id:avatar");
     await app.waitFor("id:settings-panel");
     expect(app.shows("Pi 程序路径")).toBe(false);
-    await app.press("模型与连接设置 ›");
+    expect(app.shows("工作目录")).toBe(false);
+    await app.press("id:engine-settings");
+    await app.press("选择 Agent 内核");
     await app.press("Pi");
     expect(app.shows("Pi 程序路径")).toBe(true);
     await app.keyboard.press("escape");
