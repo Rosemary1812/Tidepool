@@ -1,4 +1,4 @@
-import { Canvas, Path2D, mount, cleanup, colorScheme, createAnimatedValue, Easing, reduceMotion, signal, effect, keymap, computed, List, Scroll, Text, View, type InputRef, type ListRef, type ScrollRef, type ViewRef, type ViewStyle } from "nsh";
+import { Canvas, Path2D, mount, cleanup, colorScheme, setColorScheme, Storage, openUrl, createAnimatedValue, Easing, reduceMotion, signal, effect, keymap, computed, List, Scroll, Text, View, type InputRef, type ListRef, type ScrollRef, type ViewRef, type ViewStyle } from "nsh";
 import { Button, Dialog, Input, TextView, Tooltip } from "nsh/base";
 import { currentWindow, Tray } from "nsh/desktop";
 import { Personal } from "personal/native";
@@ -186,6 +186,16 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
 }
 function App() {
   const mainAgentId = signal("");
+  const appearance = signal<"system" | "light" | "dark">("system"), settingsOpen = signal(false), settingsError = signal("");
+  let appearanceChanged = false;
+  void Storage.getItem("appearance").then(value => {
+    if (!appearanceChanged && (value === "system" || value === "light" || value === "dark")) { appearance.set(value); setColorScheme(value); }
+  }).catch(() => settingsError.set("无法读取外观设置"));
+  async function chooseAppearance(value: "system" | "light" | "dark") {
+    appearanceChanged = true; settingsError.set("");
+    try { await Storage.setItem("appearance", value); appearance.set(value); setColorScheme(value); }
+    catch { settingsError.set("无法保存外观设置，请重试"); }
+  }
   const compact = signal(false), searchOpen = signal(false), searchQuery = signal("");
   const migrating = signal(false);
   const agentId = signal(""), rosterOpen = signal(false), roster = signal<State["agents"]>([]);
@@ -294,8 +304,9 @@ function App() {
     const query = searchQuery().trim().toLocaleLowerCase();
     return roster().filter(a => [a.name, a.duty, a.activity, a.lastMessage].some(value => value.toLocaleLowerCase().includes(query)));
   };
-  function SidebarIcon(p: { kind: "search" | "collapse"; label: string; onPress: () => void }) {
-    const path = new Path2D(p.kind === "search" ? "M16 10a6 6 0 1 1-12 0a6 6 0 0 1 12 0M14.5 14.5L20 20" : "M4 5h16v14H4ZM9 5v14");
+  function SidebarIcon(p: { kind: "search" | "collapse" | "settings" | "github"; label: string; onPress: () => void }) {
+    const paths = { search: "M16 10a6 6 0 1 1-12 0a6 6 0 0 1 12 0M14.5 14.5L20 20", collapse: "M4 5h16v14H4ZM9 5v14", settings: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4M19 12a7 7 0 1 1-14 0a7 7 0 0 1 14 0M15 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0", github: "M9 19c-4 1.2-4-2-5-2.5M14.5 21v-3.1c0-.9.1-1.3-.4-1.8 3.2-.4 6.4-1.6 6.4-7A5.4 5.4 0 0 0 19 5.4a5 5 0 0 0-.2-3s-1.2-.4-3.8 1.5a13 13 0 0 0-6 0C6.4 2 5.2 2.4 5.2 2.4a5 5 0 0 0-.2 3A5.4 5.4 0 0 0 3.5 9c0 5.4 3.2 6.6 6.4 7-.4.4-.5 1-.4 1.8V21" };
+    const path = new Path2D(paths[p.kind]);
     return <Button accessibilityLabel={p.label} onPress={p.onPress} tooltip={<Tooltip><Text>{p.label}</Text></Tooltip>} hoverStyle={{ backgroundColor: c.bubble }} focusVisibleStyle={{ borderWidth: 2, borderColor: c.accent }} style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: p.kind === "search" ? c.card : "transparent" }}>
       <Canvas style={{ width: 22, height: 22 }} draw={cx => { cx.strokeStyle = c.text; cx.lineWidth = 1.6; cx.stroke(path); }} />
     </Button>;
@@ -472,6 +483,10 @@ function App() {
         <SidebarIcon kind="collapse" label="展开侧栏" onPress={() => compact.set(false)} />
         <SidebarIcon kind="search" label="搜索 Agent" onPress={() => searchOpen.set(true)} />
       </View></If>
+      <View style={{ flexDirection: compact() ? "column" : "row", alignItems: "center", justifyContent: "space-between", gap: 4, borderTopWidth: 1, borderColor: c.line, paddingTop: 10 }}>
+        <SidebarIcon kind="settings" label="设置" onPress={() => settingsOpen.set(true)} />
+        <SidebarIcon kind="github" label="打开 GitHub 仓库" onPress={() => { void openUrl("https://github.com/Rosemary1812/Tidepool").then(result => { if (!result.opened) { settingsError.set("无法打开 GitHub，请检查默认浏览器"); settingsOpen.set(true); } }).catch(() => { settingsError.set("无法打开 GitHub，请检查默认浏览器"); settingsOpen.set(true); }); }} />
+      </View>
     </View></If>
     <View onLayout={e => chatColumn.set({ x: e.bounds.origin.x, width: e.bounds.size.width })} style={{ flex: 1 }}>
     <If when={viewport().width < 640}><Action label="切换 Agent" onPress={() => rosterOpen.set(!rosterOpen())} /></If>
@@ -512,6 +527,14 @@ function App() {
       </View>
     </View></If>
     </View>
+    <If when={settingsOpen()}><Dialog testID="app-settings" accessibilityLabel="设置" onOpenChange={e => { if (!e.open) settingsOpen.set(false); }} backdropStyle={{ backgroundColor: "#00000030" }} style={{ width: 400, maxWidth: "92%", padding: 24, gap: 20, borderRadius: 24, backgroundColor: c.card }}>
+      <View style={row}><Text style={{ flex: 1, fontSize: 19, fontWeight: "600", color: c.text }}>设置</Text><Action label="关闭应用设置" icon="×" onPress={() => settingsOpen.set(false)} /></View>
+      <View style={{ gap: 10 }}><Text style={{ fontSize: 14, fontWeight: "600", color: c.text }}>外观</Text><Text style={{ fontSize: 13, color: c.muted }}>选择 Tidepool 的显示方式。</Text>
+        <View style={{ ...row, flexWrap: "wrap" }}><Each of={[{ value: "system", label: "跟随系统" }, { value: "light", label: "浅色" }, { value: "dark", label: "深色" }] satisfies { value: "system" | "light" | "dark"; label: string }[]}>{option => <Action label={option().label} primary={appearance() === option().value} onPress={() => { void chooseAppearance(option().value); }} />}</Each></View>
+      </View>
+      <View style={{ gap: 8, paddingTop: 16, borderTopWidth: 1, borderColor: c.line, alignItems: "flex-start" }}><Text style={{ fontSize: 14, fontWeight: "600", color: c.text }}>当前助手</Text><Text style={{ fontSize: 13, lineHeight: 20, color: c.muted }}>内核、模型和工作目录分别属于每位助手。</Text><Action label="管理当前助手 ›" onPress={() => { settingsOpen.set(false); selected.set(""); panel.set("profile"); }} /></View>
+      <If when={settingsError()}><Text style={{ fontSize: 12, color: "#b45147" }}>{settingsError()}</Text></If>
+    </Dialog></If>
     <If when={searchOpen()}><Dialog testID="agent-search" accessibilityLabel="搜索 Agent" onOpenChange={e => { if (!e.open) closeSearch(); }} backdropStyle={{ backgroundColor: "#00000030" }} style={{ position: "absolute", top: Math.max(48, viewport().height * 0.12), left: Math.max(16, (viewport().width - 480) / 2), width: Math.min(480, viewport().width - 32), maxHeight: viewport().height * 0.75, padding: 16, gap: 12, borderRadius: 22, backgroundColor: c.card }}>
       <View style={row}><Input testID="agent-search-input" accessibilityLabel="搜索名称、职责或最近消息" autoFocus value={searchQuery()} onChange={e => searchQuery.set(e.value)} onCompositionChange={e => composing.set(e.composing)} placeholder="搜索名称、职责或最近消息…" onSubmit={() => { const first = searchResults()[0]; if (first) openAgent(first.id); }} style={{ flex: 1, height: 40, paddingHorizontal: 10, fontSize: 15, color: c.text, backgroundColor: c.bubble, borderRadius: 12 }} /><Action label="关闭搜索" icon="×" onPress={closeSearch} /></View>
       <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 4 }}><Each of={searchResults()}>{a => <AgentEntry agent={a} result />}</Each>
