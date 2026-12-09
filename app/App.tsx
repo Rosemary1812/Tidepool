@@ -365,6 +365,7 @@ function App() {
   }
   function MessageRow(p: { message: () => Message; thread?: boolean }) {
     let anchor: ViewRef | undefined;
+    const hovered = signal(false);
     const user = () => p.message().role === "user";
     const count = () => messages().filter(m => m.replyTo === p.message().id).length;
     const source = () => p.thread ? undefined : excerpts().get(p.message().id);
@@ -381,6 +382,7 @@ function App() {
         <View style={{ alignSelf: source()?.role === "user" ? "flex-end" : "flex-start", width: 18, height: 11, marginHorizontal: 12, borderBottomWidth: 2, borderColor: c.line,
           ...(source()?.role === "user" ? { borderRightWidth: 2, borderBottomRightRadius: 10 } : { borderLeftWidth: 2, borderBottomLeftRadius: 10 }) }} />
       </View></If>
+      <View onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)} style={{ ...row, width: "100%", justifyContent: user() ? "flex-end" : "flex-start", gap: 8 }}>
       <View ref={ref => { if (!source()) anchor = ref; }} onLayout={() => {
         if (!lift || started) return;
         started = true;
@@ -393,16 +395,22 @@ function App() {
           </If>
         </If>
       </View>
+      <If when={!p.thread && !user()}><Button testID={`reply-${p.message().id}`} accessibilityLabel="引用回复" onPress={() => { void quote(p.message(), anchor); }}
+        style={{ width: 28, height: 28, justifyContent: "center", alignItems: "center", borderRadius: 14, opacity: hovered() ? 1 : 0 }}
+        focusVisibleStyle={{ opacity: 1, backgroundColor: c.bubble, borderWidth: 1, borderColor: c.accent }} hoverStyle={{ opacity: 1, backgroundColor: c.bubble }}>
+        <Canvas style={{ width: 16, height: 16 }} draw={ctx => { ctx.strokeStyle = c.text; ctx.lineWidth = 1.4; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.beginPath(); ctx.moveTo(13, 3); ctx.lineTo(13, 7); ctx.quadraticCurveTo(13, 9, 11, 9); ctx.lineTo(3, 9); ctx.moveTo(6, 6); ctx.lineTo(3, 9); ctx.lineTo(6, 12); ctx.stroke(); }} />
+      </Button></If>
+      </View>
       <Each of={p.message().content ?? []}>{content => <If when={content().kind === "ui"} else={<Media content={content()} />}><GenUI content={content} /></If>}</Each>
       <If when={p.message().relatedAgentId || p.message().relatedTaskId}><View style={row}>
         <If when={p.message().relatedAgentId}><Action label={agentName(p.message().relatedAgentId) ?? "打开 Agent"} onPress={() => openAgent(p.message().relatedAgentId)} /></If>
         <If when={p.message().relatedTaskId}><Action label="查看事项" onPress={() => { selected.set(p.message().relatedTaskId); followup.set(Personal.draft(`task-${selected()}`)); panel.set("profile"); }} /></If>
       </View></If>
-      <If when={(!p.thread && !p.message().replyTo) || pending()}><View style={{ ...row, gap: 6, paddingHorizontal: 4 }}>
-        <If when={!p.thread && !p.message().replyTo}><Button testID={`reply-${p.message().id}`} accessibilityLabel={count() ? `${count()} 条回复` : "引用回复"} onPress={() => { void quote(p.message(), anchor); }}
-          style={{ minHeight: 26, minWidth: 40, paddingHorizontal: 8, justifyContent: "center", alignItems: "center", borderRadius: 10 }}
+      <If when={(!p.thread && count() > 0) || pending()}><View style={{ ...row, gap: 6, marginTop: 5, paddingHorizontal: 4 }}>
+        <If when={!p.thread && count() > 0}><Button testID={`thread-${p.message().id}`} accessibilityLabel={`${count()} 条回复`} onPress={() => { void quote(p.message(), anchor); }}
+          style={{ minHeight: 28, minWidth: 28, paddingHorizontal: 6, justifyContent: "center", alignItems: "center", borderRadius: 8 }}
           focusVisibleStyle={{ backgroundColor: c.bubble, borderWidth: 1, borderColor: c.accent }} hoverStyle={{ backgroundColor: c.bubble }}>
-          <Text style={{ fontSize: 12, color: count() ? (dark() ? "#91b2ff" : c.accent) : (dark() ? c.muted : "#706b73") }}>{count() ? `${count()} 条回复` : "回复"}</Text>
+          <Text style={{ fontSize: 12, color: dark() ? "#91b2ff" : c.accent }}>{count()} 条回复</Text>
         </Button></If>
         <If when={pending()}><Text style={{ fontSize: 11, color: c.muted }}>{status(p.message().status)}</Text></If>
       </View></If>
