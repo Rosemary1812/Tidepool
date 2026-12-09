@@ -143,12 +143,23 @@ function AgentSetup(p: { agentId: string; initial: Settings; migration: boolean;
   </Scroll>;
 }
 function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
+  const engineOpen = signal(false);
+  if (p.identity) return <SettingsEditor {...p} />;
+  return <View testID="settings-panel" style={{ gap: 18 }}>
+    <Button testID="engine-settings" accessibilityLabel="运行引擎" onPress={() => engineOpen.set(true)} style={{ ...row, paddingVertical: 12 }}>
+      <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: c.text }}>运行引擎</Text>
+      <Text style={{ fontSize: 13, color: c.muted }}>{`${p.value.kernel === "custom" && p.value.acpName ? p.value.acpName : kernelLabels[p.value.kernel] ?? p.value.kernel} · ${!["pi", "claude", "codex"].includes(p.value.kernel) ? p.value.acpModel || "默认模型" : p.value.kernel === "pi" ? p.value.model || "默认模型" : "默认模型"}  ›`}</Text>
+    </Button>
+    <If when={engineOpen()}><SettingsEditor {...p} close={() => engineOpen.set(false)} /></If>
+  </View>;
+}
+function SettingsEditor(p: { value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
   const name = signal(p.value.name), pi = signal(p.value.piPath), codex = signal(p.value.codexPath), provider = signal(p.value.provider), model = signal(p.value.model);
   const duty = signal(p.value.duty), kernel = signal(p.value.kernel);
   const acpName = signal(p.value.acpName), acpCommand = signal(p.value.acpCommand);
   const acpArgs = signal(JSON.stringify(p.value.acpArgs)), acpModel = signal(p.value.acpModel);
   const isAcp = () => !["pi", "claude", "codex"].includes(kernel());
-  const advanced = signal(false), choosingKernel = signal(false), saving = signal(false), saved = signal(false), error = signal("");
+  const advanced = signal(true), choosingKernel = signal(false), saving = signal(false), saved = signal(false), error = signal("");
   async function save() {
     saving.set(true); error.set(""); saved.set(false);
     try {
@@ -161,7 +172,7 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
     <If when={p.identity}><View style={row}><Text style={{ flex: 1, fontSize: 18, fontWeight: "600", color: c.text }}>Agent 身份</Text><Action label="关闭设置" icon="×" onPress={p.close} /></View></If>
     <View style={{ gap: 16 }}>
       <If when={p.identity} else={<View style={{ gap: 14 }}>
-        <Button testID="engine-settings" accessibilityLabel="运行引擎" onPress={() => advanced.set(!advanced())} style={{ ...row, paddingVertical: 12 }}><Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: c.text }}>运行引擎</Text><Text style={{ fontSize: 13, color: c.muted }}>{`${kernel() === "custom" && acpName() ? acpName() : kernelLabels[kernel()] ?? kernel()} · ${isAcp() ? acpModel() || "默认模型" : kernel() === "pi" ? model() || "默认模型" : "默认模型"}  ${advanced() ? "⌄" : "›"}`}</Text></Button>
+        <View style={row}><Text style={{ flex: 1, fontSize: 18, fontWeight: "600", color: c.text }}>运行引擎</Text><Action label="关闭设置" icon="×" onPress={p.close} /></View>
         <If when={advanced()}><View style={{ gap: 14 }}>
         <Button accessibilityLabel="选择 Agent 内核" onPress={() => choosingKernel.set(!choosingKernel())} style={{ ...row, paddingVertical: 8 }}><Text style={{ flex: 1, fontSize: 13, color: c.text }}>Agent 内核</Text><Text style={{ fontSize: 13, color: c.muted }}>{`${kernelLabels[kernel()] ?? kernel()}  ${choosingKernel() ? "⌄" : "›"}`}</Text></Button>
         <If when={choosingKernel()}><View style={{ ...row, flexWrap: "wrap" }}><Each of={Object.keys(kernelLabels)}>{k => <Action label={k() === "custom" && acpName() ? acpName() : kernelLabels[k()] ?? k()} primary={kernel() === k()} onPress={() => { if (kernel() !== k()) acpModel.set(""); kernel.set(k()); choosingKernel.set(false); saved.set(false); }} />}</Each></View></If>
@@ -182,7 +193,7 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
   </>;
   return p.identity
     ? <Dialog testID="settings-panel" accessibilityLabel="编辑助手" onOpenChange={e => { if (!e.open) p.close(); }} backdropStyle={{ backgroundColor: "#00000025" }} style={{ width: 360, maxWidth: "92%", maxHeight: "85%", padding: 24, gap: 18, borderRadius: 24, backgroundColor: c.card }}>{content}</Dialog>
-    : <View testID="settings-panel" style={{ gap: 18 }}>{content}</View>;
+    : <Dialog testID="engine-dialog" accessibilityLabel="运行引擎设置" onOpenChange={e => { if (!e.open) p.close(); }} backdropStyle={{ backgroundColor: "#00000025" }} style={{ width: 420, maxWidth: "92%", maxHeight: "85%", padding: 24, gap: 18, borderRadius: 24, backgroundColor: c.card }}>{content}<Action label="取消" onPress={p.close} /></Dialog>;
 }
 function App() {
   const mainAgentId = signal("");
