@@ -187,6 +187,7 @@ pub fn actor(app: App, aid: &str, rx: mpsc::Receiver<Control>) {
                         model::Permission::Ask
                     } else { mode });
                 }
+                member.usage.insert(q.id.clone(), local_settings::TurnUsage::start(&member.settings));
                 let mut member = member.clone();
                 member.permission = mode;
                 if let Some(t) = w
@@ -335,6 +336,9 @@ fn run_turn(
                     }
                 }
                 "message_end" if v["message"]["role"] == "assistant" => {
+                    if member.settings.kernel == "pi" {
+                        record_usage(app, aid, &q.id, &v["message"]["usage"])?;
+                    }
                     let c = &v["message"]["content"];
                     let txt = c.as_str().map(String::from).unwrap_or_else(|| {
                         c.as_array()
@@ -352,6 +356,7 @@ fn run_turn(
                     }
                     failure = text(&v["message"], "errorMessage");
                 }
+                "usage_report" => record_usage(app, aid, &q.id, &v["usage"])?,
                 "permission_mode" => {
                     let mode: model::Permission = serde_json::from_value(v["mode"].clone())
                         .map_err(|_| "内核报告了无效的权限模式")?;
@@ -419,4 +424,13 @@ fn run_turn(
             body,
         },
     }
+}
+
+
+fn record_usage(app: &App, aid: &str, turn: &str, raw: &Value) -> Result<(), String> {
+    app.edit(|w| {
+        let usage = w.member_mut(aid)?.usage.get_mut(turn).ok_or("回合用量记录不存在")?;
+        usage.report(raw);
+        Ok(())
+    })
 }

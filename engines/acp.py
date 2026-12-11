@@ -270,6 +270,10 @@ class AcpTurn:
         self.configure_permission(info, session)
         result = self.request('session/prompt', {'sessionId': session, 'prompt': [
             {'type': 'text', 'text': system}, {'type': 'text', 'text': message}]})
+        if 'usage' in result:
+            # ACP v1 peers disagree whether a resumed session reports this turn or its lifetime.
+            scope = 'turn' if method == 'session/new' else 'unconfirmed'
+            adapter.report_token_usage(result['usage'], scope)
         reason = result.get('stopReason')
         if reason == 'cancelled':
             adapter.cancelled = True

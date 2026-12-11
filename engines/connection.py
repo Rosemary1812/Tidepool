@@ -20,6 +20,26 @@ def command(kernel, settings):
     return acp.command(kernel)
 
 
+ENGINE_NAMES = {
+    'codex': 'Codex', 'claude': 'Claude Code', 'pi': 'Pi', 'devin': 'Devin', 'cursor': 'Cursor',
+    'opencode': 'OpenCode', 'gemini': 'Gemini CLI', 'copilot': 'GitHub Copilot', 'kimi': 'Kimi CLI',
+    'qwen': 'Qwen Code', 'dsh': 'DeepSeek Harness', 'grok': 'Grok', 'goose': 'Goose',
+    'antigravity': 'Antigravity', 'kiro': 'Kiro', 'amp': 'Amp', 'qoder': 'Qoder',
+}
+
+
+def inventory(settings, profiles):
+    rows = []
+    for kernel in ('codex', 'claude', 'pi', *acp.PRESETS):
+        program, *args = command(kernel, settings)
+        rows.append(dict(id=kernel, kernel=kernel, name=ENGINE_NAMES[kernel], command=program, args=args, model=''))
+    rows.extend(dict(profile, kernel='custom') for profile in profiles)
+    for row in rows:
+        path = shutil.which(row['command'])
+        row.update(detected=bool(path), path=path or '')
+    return rows
+
+
 class Transport:
     def __init__(self, process, binary):
         self.process = process
@@ -136,6 +156,8 @@ if __name__ == '__main__':
         if sys.argv[1] == 'discover':
             result = [k for k in ('codex', 'claude', 'pi', *acp.PRESETS)
                       if shutil.which(command(k, settings)[0])]
+        elif sys.argv[1] == 'inventory':
+            result = inventory(settings['settings'], settings['profiles'])
         else:
             probe(settings)
             result = True
