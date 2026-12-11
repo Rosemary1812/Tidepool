@@ -81,7 +81,7 @@ export function GlobalSettings(p: { settings: ReturnType<typeof createGlobalSett
           <View style={row}><Each of={[...appearances]}>{item => <SettingButton label={item().label} selected={s.appearance() === item().value} disabled={s.changingAppearance()} onPress={() => { void s.chooseAppearance(item().value); }} />}</Each></View></View>
         <View style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 15, gap: 6 }}>
           <Text style={{ color: c.text, fontSize: 15, fontWeight: "600" }}>聊天字号</Text>
-          <View style={row}><Each of={[...sizes]}>{item => <SettingButton label={`${item().label}字号`} text={item().label} selected={s.fontSize() === item().value} disabled={s.changingSize()} onPress={() => { void s.chooseSize(item().value); }} />}</Each></View>
+          <View style={row}><Each of={[...sizes]}>{item => <SettingButton id={`chat-font-${item().value}`} label={`${item().label}字号`} text={item().label} selected={s.fontSize() === item().value} disabled={s.changingSize()} onPress={() => { void s.chooseSize(item().value); }} />}</Each></View>
           <Text testID="font-preview" style={{ padding: 10, fontSize: s.fontSize(), lineHeight: s.fontSize() + 6, color: c.text, backgroundColor: c.paper, borderRadius: 8 }}>今天，想一起处理什么？</Text></View>
         <View style={{ alignItems: "flex-start" }}><SettingButton label="管理当前助手 ›" onPress={p.manageAgent} /></View>
       </Scroll></If>

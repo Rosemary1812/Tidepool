@@ -42,6 +42,7 @@ function EngineForm(p: { engine?: LocalEngine; cancel: () => void; saved: (id: s
 export function LocalEngines() {
   const engines = signal<LocalEngine[]>([]), page = signal<Page>({ kind: "list" });
   const scanning = signal(false), error = signal(""), showMissing = signal(false);
+  let scanNumber = 0;
   const diagnoses = signal<Record<string, Diagnosis>>({});
   const selected = computed(() => { const current = page(); return current.kind === "detail" ? engines().find(e => e.id === current.id) : undefined; });
   const edited = () => { const current = page(); return current.kind === "edit" ? current.engine : undefined; };
@@ -56,7 +57,7 @@ export function LocalEngines() {
   }
   async function scan(focus = "") {
     if (scanning()) return;
-    scanning.set(true); error.set(""); diagnoses.set({});
+    scanNumber++; scanning.set(true); error.set(""); diagnoses.set({});
     try {
       engines.set(await Personal.localEngines());
       if (focus) page.set({ kind: "detail", id: focus });
@@ -67,7 +68,10 @@ export function LocalEngines() {
   function inspect(engine: LocalEngine) { page.set({ kind: "detail", id: engine.id }); }
   async function diagnose(engine: LocalEngine) {
     if (diagnoses()[engine.id]?.kind === "running") return;
-    const record = (result: Diagnosis) => diagnoses.set({ ...diagnoses(), [engine.id]: result });
+    const scanAtStart = scanNumber;
+    const record = (result: Diagnosis) => {
+      if (scanAtStart === scanNumber) diagnoses.set({ ...diagnoses(), [engine.id]: result });
+    };
     record({ kind: "running" });
     try { await Personal.diagnoseLocalEngine(engine.id); record({ kind: "success" }); }
     catch (e) { record({ kind: "failed", reason: String(e) }); }
@@ -91,7 +95,7 @@ export function LocalEngines() {
         <Each of={visible()} key={engine => engine.id}>{engine => <EngineRow item={engine()} />}</Each>
         <If when={!scanning() && !error() && !visible().length}><Note text="未发现已安装的引擎。" /></If>
         <View style={{ alignItems: "flex-start", paddingVertical: 5 }}>
-          <SettingButton label="添加自定义 ACP 引擎" text="＋ 添加自定义 ACP 引擎" onPress={() => page.set({ kind: "edit" })} />
+          <SettingButton label="添加自定义 ACP 引擎" text="＋ 添加自定义 ACP 引擎" disabled={scanning()} onPress={() => page.set({ kind: "edit" })} />
           <If when={missing().length > 0}><SettingButton label="未安装的引擎" text={`${showMissing() ? "收起" : "查看"}未安装的引擎（${missing().length}）`} onPress={() => showMissing.set(!showMissing())} /></If>
         </View>
         <If when={showMissing()}><Each of={missing()} key={engine => engine.id}>{engine => <EngineRow item={engine()} />}</Each></If>
