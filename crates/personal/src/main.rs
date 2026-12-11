@@ -141,7 +141,9 @@ impl App {
                         if view.error.is_empty() { view.error = error; }
                     }
                 }
-                Ok(json!(view))
+                let mut snapshot = json!(view);
+                snapshot["daemon_protocol"] = json!(personal::DAEMON_PROTOCOL);
+                Ok(snapshot)
             }
             "present_ui" => self.present_ui(&aid, args),
             "ui_submit" => self.ui_submit(&aid, args),
@@ -591,7 +593,7 @@ fn ensure_daemon() -> Result<(), Box<dyn std::error::Error>> {
             && exiting.as_ref() != Some(&endpoint.token)
             && let Ok(snapshot) = call(&endpoint, "snapshot", json!({}))
         {
-            if snapshot["setup"].is_string() {
+            if personal::compatible_daemon(&snapshot) {
                 return Ok(());
             }
             // Address this exact instance, even if another client has since replaced endpoint.json.
@@ -618,7 +620,7 @@ fn ensure_daemon() -> Result<(), Box<dyn std::error::Error>> {
         .spawn()?;
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
-        if request("snapshot", json!({})).is_ok_and(|state| state["setup"].is_string()) {
+        if request("snapshot", json!({})).is_ok_and(|state| personal::compatible_daemon(&state)) {
             return Ok(());
         }
         if child.try_wait()?.is_some() || Instant::now() >= deadline {

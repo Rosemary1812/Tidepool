@@ -26,6 +26,8 @@ pub fn load(root: &Path, member: &Member) -> Result<Documents, String> {
         }
         initialize(&memory, &content)?;
         initialize(&marker, "1\n")?;
+    } else {
+        initialize(&memory, "# 记忆\n")?;
     }
     let profile_marker = dir.join(".profile-initialized");
     if !profile_marker.exists() {
@@ -282,7 +284,7 @@ mod tests {
         let other = Member::new(Settings::default());
         assert!(!load(&root, &other).unwrap().memory.contains("已修改"));
         fs::remove_file(&file).unwrap();
-        assert!(load(&root, &member).is_err());
+        assert_eq!(load(&root, &member).unwrap().memory, "# 记忆\n");
         fs::remove_dir_all(root).unwrap();
     }
 }

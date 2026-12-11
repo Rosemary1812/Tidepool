@@ -99,6 +99,13 @@ def test(root):
         rejected(rpc,'memory_update','memory_read',**add)
         assert rpc('memory_read')['content'] == '- editor preference\n- merged'
         assert old_duty not in rpc('context')['agent_documents']['profile']
+        (directory/'MEMORY.md').unlink()
+        assert rpc('context')['agent_documents']['memory'] == empty
+        recovered = rpc('memory_read')
+        assert recovered['content'] == empty
+        assert rpc('memory_list') == []
+        rejected(rpc,'memory_update','memory_read',**add)
+        rpc('memory_update', revision=recovered['revision'], content='- fresh')
     with sqlite3.connect(root/'personal.sqlite') as db:
         state = json.loads(db.execute('SELECT body FROM agents_workspace').fetchone()[0])
         assert state['members'][owner]['memories'][0]['text'] == old_memory

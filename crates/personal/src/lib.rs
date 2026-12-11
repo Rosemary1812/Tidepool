@@ -135,6 +135,12 @@ pub struct Endpoint {
     pub address: String,
     pub token: String,
 }
+pub const DAEMON_PROTOCOL: u64 = 1;
+
+pub fn compatible_daemon(snapshot: &serde_json::Value) -> bool {
+    snapshot["daemon_protocol"].as_u64().is_some_and(|version| version >= DAEMON_PROTOCOL)
+}
+
 pub fn data_dir() -> PathBuf {
     std::env::var_os("PERSONAL_HOME")
         .map(PathBuf::from)
