@@ -75,10 +75,11 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
   const models = (): Models => { const c = catalog(); return c.kind === "ready" ? c.models : []; };
   const modelKey = (m: Model) => JSON.stringify([m.provider, m.id]);
   const currentModel = () => models().find(m => m.id === modelId(draft()) && (draft().kernel !== "pi" || m.provider === draft().provider));
+  const modelUnavailable = () => catalog().kind === "ready" && Boolean(modelId(draft())) && !currentModel();
   const currentKey = () => { const m = currentModel(); return m ? modelKey(m) : modelId(draft()) || "default"; };
   const modelChoices = () => {
     const choices: { value: string; title: string; disabled?: boolean }[] = [{ value: "default", title: "使用引擎默认模型" }, ...models().map(m => ({ value: modelKey(m), title: draft().kernel === "pi" ? `${m.provider} / ${m.label}` : m.label }))];
-    if (modelId(draft()) && !currentModel()) choices.push({ value: currentKey(), title: modelId(draft()), disabled: true });
+    if (modelId(draft()) && !currentModel()) choices.push({ value: currentKey(), title: modelUnavailable() ? `${modelId(draft())}（不可用）` : modelId(draft()), disabled: true });
     return choices;
   };
   function matches(engine: LocalEngine, settings: Settings) {
@@ -105,7 +106,10 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
     catalog.set({ kind: "loading" });
     try {
       const available = await Personal.engineModels(id, draft());
-      if (active && generation === attempt) catalog.set({ kind: "ready", models: available });
+      if (active && generation === attempt) {
+        catalog.set({ kind: "ready", models: available });
+        if (draft().thinkingEffort && !currentModel()?.efforts.includes(draft().thinkingEffort)) patch({ thinkingEffort: "" });
+      }
     } catch (e) { if (active && generation === attempt) catalog.set({ kind: "error", message: String(e) }); }
   }
   function chooseEngine(engine: LocalEngine) {
@@ -138,7 +142,7 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
     });
   }
   async function apply() {
-    if (saving()) return;
+    if (saving() || modelUnavailable()) return;
     saving.set(true); error.set("");
     try {
       await Personal.switchEngine(id, draft());
@@ -161,7 +165,15 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
       <Text style={{ fontSize: 12, color: selected() ? color.link : color.muted }}>{detail()}</Text>
     </Button>;
   }
-  const statusText = () => catalog().kind === "loading" ? "正在验证…" : catalog().kind === "ready" ? "连接可用" : "连接失败";
+  function statusText() {
+    const state = catalog();
+    if (state.kind === "loading") return "正在验证…";
+    if (state.kind === "error") return "连接失败";
+    if (modelUnavailable()) return "模型不可用";
+    // Pi can list a second profile even when its CLI default cannot connect.
+    if (draft().kernel === "pi" && !draft().model && state.models.length) return "已读取模型";
+    return "连接可用";
+  }
   const problem = () => { const c = catalog(); return c.kind === "error" ? c.message : ""; };
   const pad = () => width() < 500 ? 14 : 22;
   return <If when={!managing()}><Dialog testID="engine-dialog" accessibilityLabel={`${original.name}的运行引擎`}
@@ -186,11 +198,12 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
       </View>
       <Scroll style={{ flex: 1, minWidth: 0 }} contentStyle={{ gap: 12, paddingBottom: 4 }}>
         <View style={{ ...row, flexWrap: "wrap", gap: 8 }}><Text style={{ fontSize: 19, fontWeight: "600", color: color.ink }}>{name(draft().kernel)}</Text>
-          <Text style={{ fontSize: 12, color: catalog().kind === "ready" ? color.green : catalog().kind === "error" ? color.error : color.muted }}>{`● ${statusText()}`}</Text>
+          <Text style={{ fontSize: 12, color: modelUnavailable() || catalog().kind === "error" ? color.error : catalog().kind === "ready" ? color.green : color.muted }}>{`● ${statusText()}`}</Text>
         </View>
         <Choice id="engine-model" label="模型" items={modelChoices()} value={currentKey()} change={chooseModel} disabled={saving() || modelChoices().length === 1} />
         <If when={(currentModel()?.efforts.length ?? 0) > 0}><Choice id="engine-effort" label="思考强度" items={effortChoices()} value={draft().thinkingEffort || "default"} disabled={saving()} change={v => patch({ thinkingEffort: v === "default" ? "" : v })} /></If>
         <If when={catalog().kind === "ready" && !modelId(draft())}><Text style={{ fontSize: 13, color: color.muted }}>此引擎使用本机 CLI 的模型配置。</Text></If>
+        <If when={modelUnavailable()}><Text style={{ fontSize: 13, color: color.error }}>所选模型已不可用。请选择其他模型或使用引擎默认模型。</Text></If>
         <If when={problem()}><View style={{ alignItems: "flex-start", gap: 6 }}><Text style={{ fontSize: 13, color: color.error }}>{problem()}</Text><Command id="engine-retry" label="重新验证" link disabled={saving()} press={() => { void probe(); }} /></View></If>
         <If when={error() || scanError()}><Text style={{ fontSize: 13, color: color.error }}>{error() || scanError()}</Text></If>
       </Scroll>
@@ -198,7 +211,7 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
     <View style={{ ...row, flexWrap: "wrap", justifyContent: "flex-end", borderTopWidth: 1, borderColor: color.line, paddingTop: 12 }}>
         <Text style={{ flex: 1, minWidth: 80, fontSize: 13, color: color.muted }}>{`新启动的任务使用 ${name(draft().kernel)}。`}</Text>
         <Command id="engine-cancel" label="取消" disabled={saving()} press={dismiss} />
-        <Command id="engine-apply" label={saving() ? "正在验证…" : draft().kernel === original.kernel ? "验证并保存" : `切换到 ${name(draft().kernel)}`} primary disabled={saving()} press={() => { void apply(); }} />
+        <Command id="engine-apply" label={saving() ? "正在验证…" : draft().kernel === original.kernel ? "验证并保存" : `切换到 ${name(draft().kernel)}`} primary disabled={saving() || modelUnavailable()} press={() => { void apply(); }} />
     </View>
   </Dialog></If>;
 }

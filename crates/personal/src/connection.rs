@@ -66,24 +66,19 @@ pub fn models(settings: &Settings) -> Result<Vec<personal::EngineModel>, String>
     // Runtime routes openai-codex through Tidepool's private Pi profile.
     let mut alternate = settings.clone();
     alternate.model.clear();
-    let (system, private) = if settings.provider == "openai-codex" {
-        alternate.provider.clear();
-        (profile_models(&alternate), profile_models(settings))
-    } else {
-        alternate.provider = "openai-codex".into();
-        (profile_models(settings), profile_models(&alternate))
+    let private = settings.provider == "openai-codex";
+    alternate.provider = if private { String::new() } else { "openai-codex".into() };
+    let (selected_rows, error) = match profile_models(settings) {
+        Ok(rows) => (rows, None),
+        Err(error) => (Vec::new(), Some(error)),
     };
-    let mut available = Vec::new();
-    if let Ok(rows) = &system {
-        // Only include models from the same profile that would execute the turn.
-        available.extend(rows.iter().filter(|m| m.provider != "openai-codex").cloned());
-    }
-    if let Ok(rows) = &private {
-        available.extend(rows.iter().filter(|m| m.provider == "openai-codex").cloned());
-    }
-    if available.is_empty() {
-        system?;
-        private?;
+    let other_rows = profile_models(&alternate).unwrap_or_default();
+    let (system_rows, private_rows) = if private { (other_rows, selected_rows) } else { (selected_rows, other_rows) };
+    let available: Vec<_> = system_rows.into_iter().filter(|m| m.provider != "openai-codex")
+        .chain(private_rows.into_iter().filter(|m| m.provider == "openai-codex")).collect();
+    // A successful handshake with no selectable models still supports CLI defaults.
+    if available.is_empty() && let Some(error) = error {
+        return Err(error);
     }
     Ok(available)
 }
