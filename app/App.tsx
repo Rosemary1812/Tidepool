@@ -234,14 +234,14 @@ function App() {
   void start();
   const timer = setInterval(() => { void refresh(); }, 350); cleanup(() => clearInterval(timer));
   effect(() => {
-    if (engineOpen() || composing() || (!searchOpen() && !reply() && panel() === "closed")) return;
+    if (engineOpen() || appSettings.section() || composing() || (!searchOpen() && !reply() && panel() === "closed")) return;
     return keymap.bind("escape", () => {
       if (searchOpen()) closeSearch();
       else if (reply()) closeReply();
       else closePanel();
     }, { when: "always" });
   });
-  cleanup(keymap.bind("mod+k", () => { searchOpen.set(!searchOpen()); searchQuery.set(""); }, { when: "always" }));
+  cleanup(keymap.bind("mod+k", () => { if (!appSettings.section()) { searchOpen.set(!searchOpen()); searchQuery.set(""); } }, { when: "always" }));
   const threadOffset = createAnimatedValue(0);
   let sourceTop: number | undefined, followThreadEnd = true;
   const transcriptTop = signal(116);
@@ -395,7 +395,7 @@ function App() {
       }} style={{ transform: lift ? [{ translateY: lift }] : undefined, maxWidth: "88%", paddingHorizontal: 16, paddingVertical: 9, borderRadius: 22, backgroundColor: user() ? c.accent : c.bubble }}>
         <If when={p.message().text} else={<Text style={{ color: c.muted, fontSize: 15 }}>正在想…</Text>}>
           <If when={user()} else={<TextView markdown={p.message().text} options={{ streaming: p.message().status === "streaming" }} selectable styles={{ root: { color: c.text, fontSize: appSettings.fontSize(), lineHeight: appSettings.fontSize() + 6 } }} />}>
-            <View selectable><Text testID={`message-text-${p.message().id}`} style={{ fontSize: appSettings.fontSize(), lineHeight: appSettings.fontSize() + 6, color: "#ffffff" }}>{p.message().text}</Text></View>
+            <View selectable><Text style={{ fontSize: appSettings.fontSize(), lineHeight: appSettings.fontSize() + 6, color: "#ffffff" }}>{p.message().text}</Text></View>
           </If>
         </If>
       </View>
