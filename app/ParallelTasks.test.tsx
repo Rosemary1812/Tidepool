@@ -44,7 +44,7 @@ test("parallel tasks: direct a running task and stop its sibling", async () => {
   await app.waitFor("已停止 · 第 2 轮");
   await app.waitFor(activity, { state: "gone" });
   await app.press("关闭事项面板");
-  expect(app.shows(composer)).toBe(false);
+  await app.waitFor(composer, { state: "gone" });
 });
 
 test("parallel tasks: approve while a sibling waits for the directory", async () => {
@@ -59,7 +59,8 @@ test("parallel tasks: approve while a sibling waits for the directory", async ()
   await app.press("仅批准本次");
   await app.waitFor("1 个 session 在运行");
   await app.press("id:avatar");
-  await app.press("blocked");
+  await app.waitFor("id:task-panel >> label:blocked");
+  await app.press("id:task-panel >> label:blocked");
   await app.waitFor("正在处理 · 第 1 轮");
 });
 
@@ -68,7 +69,8 @@ test("parallel tasks: inspect the interrupted task after restarting", async () =
   await app.waitFor("id:avatar");
   expect(app.shows(composer)).toBe(false);
   await app.press("id:avatar");
-  await app.press("blocked");
+  await app.waitFor("id:task-panel >> label:blocked");
+  await app.press("id:task-panel >> label:blocked");
   await app.waitFor("需要核查 · 第 1 轮");
   expect(app.shows("发送补充")).toBe(false);
   expect(app.shows("停止这个事项")).toBe(false);
