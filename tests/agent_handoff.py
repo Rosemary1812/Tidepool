@@ -27,7 +27,7 @@ def main():
         cfg.update(name="小满同学", kernel="codex", workspace=str(workspace))
         connect_assistant(rpc, cfg, "小满同学")
         rpc("chat", agentId=main_id, id=str(uuid.uuid4()), text="请用记忆工具记住这条偏好：偏好薄荷绿。原话请如实记录。")
-        until(lambda: rpc("snapshot")["main_status"] == "idle" and rpc("snapshot")["memories"], "source-backed memory saved")
+        until(lambda: rpc("snapshot")["main_status"] == "idle" and ("薄荷绿" in rpc("memory_read")["content"]), "source-backed memory saved")
         member = rpc("agent_create", agentId=main_id, name="阿青", duty="核验资料", kernel="codex")
         tid = rpc("task_start", agentId=main_id, target_id=member["id"], title="交接测试",
                   goal="请回复一个词：薄荷。")["id"]
@@ -35,7 +35,7 @@ def main():
         until(lambda: any(t["id"] == tid and t["status"] == "running" for t in rpc("snapshot")["tasks"]), "worker started")
         rpc("settings", agentId=main_id, **{**cfg, "kernel": "claude"})
         assert rpc("snapshot")["settings"]["name"] == "小满同学"
-        assert "薄荷绿" in rpc("snapshot")["memories"][0]["text"]
+        assert "薄荷绿" in rpc("memory_read")["content"]
         def received():
             view = rpc("snapshot")
             if view["error"]:

@@ -1,4 +1,5 @@
 mod connection;
+mod documents;
 mod genui;
 mod model;
 mod presentation;
@@ -13,7 +14,7 @@ use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::PathBuf,
     sync::{Arc, Mutex, mpsc},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -119,6 +120,9 @@ impl App {
                     | "task_stop"
                     | "memory_list"
                     | "memory_save"
+                    | "memory_delete"
+                    | "memory_read"
+                    | "memory_update"
                     | "present_files"
                     | "present_ui"
             )
@@ -127,15 +131,32 @@ impl App {
         }
         let snapshot = || self.db.lock().unwrap().state.view(&aid);
         match method {
-            "snapshot" => Ok(json!(snapshot()?)),
+            "snapshot" => {
+                let db = self.db.lock().unwrap();
+                let mut view = db.state.view(&aid)?;
+                match documents::legacy_view(&self.root, db.state.member(&aid)?) {
+                    Ok(rows) => view.memories = rows,
+                    Err(error) => {
+                        view.memories.clear();
+                        if view.error.is_empty() { view.error = error; }
+                    }
+                }
+                let mut snapshot = json!(view);
+                snapshot["daemon_protocol"] = json!(personal::DAEMON_PROTOCOL);
+                Ok(snapshot)
+            }
             "present_ui" => self.present_ui(&aid, args),
             "ui_submit" => self.ui_submit(&aid, args),
             "present_files" => self.present_files(&aid, args),
             "attachment_preview" => Ok(self.attachment_data(&text(args, "text"))),
             "context" => {
                 let s = snapshot()?;
+                let documents = {
+                    let db = self.db.lock().unwrap();
+                    documents::load(&self.root, db.state.member(&aid)?)?
+                };
                 Ok(
-                    json!({"agent_id":aid,"name":s.settings.name,"duty":s.settings.duty,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"memories":s.memories,"agents":s.agents}),
+                    json!({"agent_documents":{"profile": documents.profile, "memory": documents.memory, "memory_revision":documents.memory_revision},"agent_id":aid,"name":s.settings.name,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
                 )
             }
             "agent_list" => Ok(json!(snapshot()?.agents)),
@@ -153,11 +174,21 @@ impl App {
                         text(args, "taskId"),
                     )?;
                     let member = w.member_mut(&aid)?;
-                    if attachments["files"].as_array().is_some_and(|f| !f.is_empty()) {
+                    if attachments["files"]
+                        .as_array()
+                        .is_some_and(|f| !f.is_empty())
+                    {
                         let session = member.session.clone();
                         if let Some(message) = member.messages.iter_mut().find(|m| m.id == mid) {
                             if message.content.is_empty() {
-                                message.content.push(Presentation { id: id(), kind: "files".into(), version: 1, agent_id: aid.clone(), session, data: attachments.to_string() });
+                                message.content.push(Presentation {
+                                    id: id(),
+                                    kind: "files".into(),
+                                    version: 1,
+                                    agent_id: aid.clone(),
+                                    session,
+                                    data: attachments.to_string(),
+                                });
                             }
                         }
                     }
@@ -406,31 +437,25 @@ impl App {
                 self.wake(&aid);
                 Ok(json!(true))
             }
-            "memory_list" => Ok(json!(snapshot()?.memories)),
-            "memory_save" => {
-                let content = required(args, "text")?;
-                let source = required(args, "source")?;
-                self.edit(|w|{
-                    let a=w.member_mut(&aid)?;
-                    let (idx,msg)=a.messages.iter().enumerate().rev().find(|(_,m)|m.role=="user" && m.text.contains(&source))
-                        .ok_or("记忆来源必须引用该 Agent 收到的用户原话")?;
-                    let request=json!({"agent_id":aid,"session_id":a.session,"text":content,"source":source,"records":a.memory_records,
-                            "message":{"id":msg.id,"seq":idx+1,"role":msg.role,"text":msg.text,"at":msg.at.parse::<u64>().map_err(|_|"无效来源时间")?*1000}});
-                    let record=personal_rule("memory.mjs",&request)?["record"].clone();
-                    let mid=required(&record,"id")?;
-                    let memory=Memory{id:mid.clone(),text:content,source};
-                    a.memory_records.retain(|r|r["id"]!=mid);a.memory_records.push(record);
-                    a.memories.retain(|m|m.id!=mid);a.memories.push(memory.clone());
-                    Ok(json!(memory))
-                })
+            "memory_read" => {
+                let db = self.db.lock().unwrap();
+                let docs = documents::load(&self.root, db.state.member(&aid)?)?;
+                Ok(json!({"content":docs.memory,"revision":docs.memory_revision}))
             }
-            "memory_delete" => self.edit(|w| {
-                let mid = required(args, "id")?;
-                let a = w.member_mut(&aid)?;
-                a.memories.retain(|m| m.id != mid);
-                a.memory_records.retain(|r| r["id"] != mid);
+            "memory_update" => {
+                let revision = args["revision"].as_str().ok_or("请先调用 memory_read 获取当前 revision")?;
+                let content = args["content"].as_str().ok_or("缺少新的记忆文档")?;
+                let db = self.db.lock().unwrap();
+                documents::update_memory(&self.root, db.state.member(&aid)?, revision, content)?;
                 Ok(json!(true))
-            }),
+            }
+            "memory_list" => {
+                let db = self.db.lock().unwrap();
+                Ok(json!(documents::legacy_view(&self.root, db.state.member(&aid)?)?))
+            }
+            "memory_save" | "memory_delete" => Err(
+                "旧版记忆写入接口已停用。请用 memory_read 获取当前文档和 revision，再用 memory_update 保存修改。".into(),
+            ),
             "approval" => {
                 let mid = required(args, "id")?;
                 let decision = required(args, "decision")?;
@@ -568,7 +593,7 @@ fn ensure_daemon() -> Result<(), Box<dyn std::error::Error>> {
             && exiting.as_ref() != Some(&endpoint.token)
             && let Ok(snapshot) = call(&endpoint, "snapshot", json!({}))
         {
-            if snapshot["setup"].is_string() {
+            if personal::compatible_daemon(&snapshot) {
                 return Ok(());
             }
             // Address this exact instance, even if another client has since replaced endpoint.json.
@@ -595,7 +620,7 @@ fn ensure_daemon() -> Result<(), Box<dyn std::error::Error>> {
         .spawn()?;
     let deadline = Instant::now() + Duration::from_secs(8);
     loop {
-        if request("snapshot", json!({})).is_ok_and(|state| state["setup"].is_string()) {
+        if request("snapshot", json!({})).is_ok_and(|state| personal::compatible_daemon(&state)) {
             return Ok(());
         }
         if child.try_wait()?.is_some() || Instant::now() >= deadline {

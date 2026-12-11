@@ -220,10 +220,12 @@ class Adapter:
         with workspace_bridge() as address:
             mcp = {'mcpServers': {'personal': {'command': sys.executable, 'args': [
                 str(Path(__file__).with_name('workspace_tools.py').resolve()), address]}}}
+            prompt_file = Path(address).with_name('system-prompt.txt')
+            prompt_file.write_text(system, encoding='utf-8')
             args = ['-p', '--verbose', '--input-format', 'stream-json', '--output-format',
                     'stream-json', '--include-partial-messages', '--permission-prompts', 'host',
                     '--permission-prompt-tool', 'stdio',
-                    '--append-system-prompt', system, '--strict-mcp-config', '--mcp-config',
+                    '--append-system-prompt-file', str(prompt_file), '--strict-mcp-config', '--mcp-config',
                     json.dumps(mcp), '--allowedTools',
                     ','.join('mcp__personal__' + t['name'] for t in schema())]
             args += ['--resume' if self.state.exists() else '--session-id', self.binding]
