@@ -55,6 +55,35 @@ pub fn inventory(settings: &Settings, profiles: &[crate::local_settings::AcpProf
     serde_json::from_value(run("inventory", settings, &input)?).map_err(|e| e.to_string())
 }
 
-pub fn models(settings: &Settings) -> Result<Vec<personal::EngineModel>, String> {
+fn profile_models(settings: &Settings) -> Result<Vec<personal::EngineModel>, String> {
     serde_json::from_value(run("models", settings, &serde_json::json!(settings))?).map_err(|e| e.to_string())
+}
+
+pub fn models(settings: &Settings) -> Result<Vec<personal::EngineModel>, String> {
+    if settings.kernel != "pi" || !personal::data_dir().join("pi-profile/models.json").is_file() {
+        return profile_models(settings);
+    }
+    // Runtime routes openai-codex through Tidepool's private Pi profile.
+    let mut alternate = settings.clone();
+    alternate.model.clear();
+    let (system, private) = if settings.provider == "openai-codex" {
+        alternate.provider.clear();
+        (profile_models(&alternate), profile_models(settings))
+    } else {
+        alternate.provider = "openai-codex".into();
+        (profile_models(settings), profile_models(&alternate))
+    };
+    let mut available = Vec::new();
+    if let Ok(rows) = &system {
+        // Only include models from the same profile that would execute the turn.
+        available.extend(rows.iter().filter(|m| m.provider != "openai-codex").cloned());
+    }
+    if let Ok(rows) = &private {
+        available.extend(rows.iter().filter(|m| m.provider == "openai-codex").cloned());
+    }
+    if available.is_empty() {
+        system?;
+        private?;
+    }
+    Ok(available)
 }

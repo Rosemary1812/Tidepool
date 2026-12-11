@@ -230,6 +230,8 @@ if __name__ == '__main__':
         elif sys.argv[1] == 'models':
             try:
                 result = probe(settings, list_models=True)
+            except TimeoutError:
+                raise
             except (OSError, ValueError, RuntimeError):
                 if settings['kernel'] != 'pi' or not settings.get('model'):
                     raise

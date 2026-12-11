@@ -110,7 +110,7 @@ pub struct Settings {
     pub provider: String,
     pub model: String,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct EngineModel {
     pub id: String,
