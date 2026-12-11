@@ -82,7 +82,7 @@ for line in sys.stdin:
  elif method=='account/read': emit({'id':v['id'],'result':{'requiresOpenaiAuth':False}})
  elif method in ('thread/start','thread/resume'):
   if method=='thread/start': assert 'present_files' in [t['name'] for t in v['params']['dynamicTools']]
-  emit({'id':v['id'],'result':{'thread':{'id':'native-thread'}}})
+  emit({'id':v['id'],'result':{'sandbox':{'type':'readOnly'},'approvalsReviewer':'user','approvalPolicy':'on-request','thread':{'id':'native-thread'}}})
  elif method=='turn/start':
   emit({'id':v['id'],'result':{'turn':{'id':'turn'}}})
   emit({'id':'media-call','method':'item/tool/call','params':{'tool':'present_files','arguments':{'files':[{'path':'item.txt'}],'caption':'CODEX_TRANSPORT'}}})

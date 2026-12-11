@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HELPER = Path(__file__).resolve().parents[1] / 'engines/connection.py'
@@ -29,6 +30,8 @@ def fixture():
         elif method == 'initialized':
             continue
         elif method == 'account/read':
+            if mode == 'slow-account':
+                time.sleep(8.5)
             result = {'requiresOpenaiAuth': True, 'account': None if mode == 'no-login' else {'type': 'apiKey'}}
         elif method == 'get_state':
             assert '--no-session' in sys.argv
@@ -81,6 +84,10 @@ class ConnectionTest(unittest.TestCase):
                 proc = self.check(kernel)
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual(json.loads(proc.stdout), True)
+
+    def test_slow_codex_account_lookup(self):
+        proc = self.check('codex', 'slow-account')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_login_required(self):
         proc = self.check('codex', 'no-login')

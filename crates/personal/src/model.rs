@@ -1,11 +1,26 @@
 use super::*;
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    #[default]
+    Ask,
+    Auto,
+    Full,
+}
+impl Permission {
+    pub fn label(self) -> &'static str {
+        match self { Self::Ask => "ask", Self::Auto => "auto", Self::Full => "full" }
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Input {
     pub id: String,
     pub text: String,
     pub assignment: Option<String>,
+    #[serde(default)]
+    pub permission_cap: Option<Permission>,
     pub status: String,
     #[serde(default)]
     pub revision: u32,
@@ -15,6 +30,12 @@ pub struct Input {
 pub struct Member {
     pub id: String,
     pub settings: Settings,
+    #[serde(default)]
+    pub permission: Permission,
+    #[serde(skip)]
+    pub effective_permission: Option<Permission>,
+    #[serde(skip)]
+    pub permission_detail: String,
     pub session: String,
     pub status: String,
     pub activity: String,
@@ -32,6 +53,9 @@ impl Member {
         Self {
             id: id(),
             settings,
+            permission: Permission::Ask,
+            effective_permission: None,
+            permission_detail: String::new(),
             session: id(),
             status: "idle".into(),
             activity: String::new(),
@@ -112,6 +136,7 @@ impl Member {
             text: body,
             status: "queued".into(),
             assignment,
+            permission_cap: None,
             revision: 0,
         });
     }
@@ -174,6 +199,9 @@ impl Workspace {
         let a = self.member(aid)?;
         Ok(Snapshot {
             setup: a.setup().into(),
+            permission_mode: a.permission.label().into(),
+            effective_permission_mode: a.effective_permission.map(Permission::label).unwrap_or_default().into(),
+            permission_detail: a.permission_detail.clone(),
             sequence: self.sequence,
             main_agent_id: self.main.clone(),
             selected_agent_id: aid.into(),
@@ -395,6 +423,10 @@ impl Workspace {
             "{}\n事项编号 {}，要求版本 {}。请处理或委派后续工作，将本回合的结果交回委托方。",
             visible, task.id, task.revision
         );
+        let cap = (!user).then(|| self.members[from].effective_permission.unwrap_or_default());
+        if let Some(mode) = cap {
+            task.permission_ceiling = mode.min(task_ceiling(&task)).label().into();
+        }
         let a = self.member_mut(&to)?;
         a.enqueue(
             mid,
@@ -405,6 +437,7 @@ impl Workspace {
             Some(task.id.clone()),
         );
         a.queue.last_mut().unwrap().revision = task.revision;
+        a.queue.last_mut().unwrap().permission_cap = cap;
         a.messages.last_mut().unwrap().related_agent_id = from.into();
         let to_name = a.settings.name.clone();
         self.member_mut(from)?
@@ -527,6 +560,7 @@ impl Workspace {
             parent_assignment,
         );
         recipient.queue.last_mut().unwrap().revision = revision;
+        recipient.queue.last_mut().unwrap().permission_cap = q.permission_cap;
         let msg = recipient.messages.last_mut().unwrap();
         msg.related_agent_id = aid.into();
         msg.related_task_id = tid.clone();
@@ -559,6 +593,13 @@ impl Workspace {
                 a.activity.clear()
             }
         }
+    }
+}
+pub fn task_ceiling(task: &Task) -> Permission {
+    match task.permission_ceiling.as_str() {
+        "full" | "" => Permission::Full,
+        "auto" => Permission::Auto,
+        _ => Permission::Ask,
     }
 }
 pub fn kernel(value: &str) -> Result<&str, String> {

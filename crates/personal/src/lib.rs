@@ -38,6 +38,8 @@ pub struct Message {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Task {
+    #[serde(default)]
+    pub permission_ceiling: String,
     pub requester_id: String,
     pub assignee_id: String,
     pub parent_id: String,
@@ -115,6 +117,9 @@ pub struct Agent {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Snapshot {
+    pub permission_mode: String,
+    pub effective_permission_mode: String,
+    pub permission_detail: String,
     pub setup: String,
     pub agents: Vec<Agent>,
     pub main_agent_id: String,
@@ -135,7 +140,7 @@ pub struct Endpoint {
     pub address: String,
     pub token: String,
 }
-pub const DAEMON_PROTOCOL: u64 = 1;
+pub const DAEMON_PROTOCOL: u64 = 2;
 
 pub fn compatible_daemon(snapshot: &serde_json::Value) -> bool {
     snapshot["daemon_protocol"].as_u64().is_some_and(|version| version >= DAEMON_PROTOCOL)
@@ -168,7 +173,7 @@ pub fn call(
     )
     .map_err(|e| e.to_string())?;
     socket
-        .set_read_timeout(Some(Duration::from_secs(10)))
+        .set_read_timeout(Some(Duration::from_secs(if method == "connect_agent" { 30 } else { 10 })))
         .map_err(|e| e.to_string())?;
     let body = serde_json::to_string(&serde_json::json!({"method":method,"args":args}))
         .map_err(|e| e.to_string())?;

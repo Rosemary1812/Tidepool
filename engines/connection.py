@@ -71,8 +71,11 @@ def running(argv):
             pass
         except PermissionError:
             # Darwin can return EPERM for a group whose only member is a zombie.
-            if proc.poll() is None:
-                raise
+            # stdout may close just before waitpid can reap a Darwin child.
+            try:
+                proc.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
         proc.wait()
         proc.stdin.close()
         proc.stdout.close()
@@ -128,7 +131,7 @@ def timed_out(*_):
 if __name__ == '__main__':
     settings = json.load(sys.stdin)
     signal.signal(signal.SIGALRM, timed_out)
-    signal.alarm(8)
+    signal.alarm(25 if settings.get("kernel") == "codex" else 8)
     try:
         if sys.argv[1] == 'discover':
             result = [k for k in ('codex', 'claude', 'pi', *acp.PRESETS)
