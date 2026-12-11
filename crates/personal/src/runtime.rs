@@ -66,8 +66,6 @@ fn start(app: &App, member: &Member, token: &str) -> Result<Process, String> {
             "--no-prompt-templates",
             "--no-themes",
             "--offline",
-            "--thinking",
-            "low",
             "--session-id",
             &member.session,
             "--session-dir",
@@ -75,6 +73,9 @@ fn start(app: &App, member: &Member, token: &str) -> Result<Process, String> {
         .arg(&dir)
         .arg("--extension")
         .arg(ext);
+        if !settings.thinking_effort.is_empty() {
+            cmd.args(["--thinking", &settings.thinking_effort]);
+        }
         if !settings.provider.is_empty() && !settings.model.is_empty() {
             cmd.args(["--provider", &settings.provider, "--model", &settings.model]);
         }
@@ -95,6 +96,8 @@ fn start(app: &App, member: &Member, token: &str) -> Result<Process, String> {
         .env("PERSONAL_ACP_ARGS", json!(&settings.acp_args).to_string())
         .env("PERSONAL_ACP_MODEL", &settings.acp_model)
         .env("PERSONAL_CODEX", &settings.codex_path)
+        .env("PERSONAL_CODEX_MODEL", &settings.codex_model)
+        .env("PERSONAL_THINKING_EFFORT", &settings.thinking_effort)
         .current_dir(&settings.workspace)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -159,14 +162,14 @@ pub fn actor(app: App, aid: &str, rx: mpsc::Receiver<Control>) {
                     .and_then(|id| w.tasks.iter().find(|t| &t.id == id))
                     .map(model::task_ceiling).unwrap_or(model::Permission::Full);
                 let member = w.member_mut(aid)?;
-                let handoff = member
-                    .queue
-                    .iter()
-                    .position(|q| q.status == "handoff")
-                    .map(|idx| member.queue.remove(idx).text);
-                let Some(q) = member.queue.iter_mut().find(|q| q.status == "queued") else {
+                let Some(queued) = member.queue.iter().find(|q| q.status == "queued") else {
                     return Ok(None);
                 };
+                let handoff = if member.engine_for(Some(queued)).1 == member.session {
+                    member.queue.iter().position(|q| q.status == "handoff")
+                        .map(|idx| member.queue.remove(idx).text)
+                } else { None };
+                let q = member.queue.iter_mut().find(|q| q.status == "queued").unwrap();
                 if let Some(history) = handoff {
                     q.text = format!("{history}\n\n当前输入：\n{}", q.text)
                 }
@@ -181,7 +184,9 @@ pub fn actor(app: App, aid: &str, rx: mpsc::Receiver<Control>) {
                 let mode = q.permission_cap.unwrap_or(member.permission).min(member.permission).min(assigned_cap);
                 member.effective_permission = None;
                 member.permission_detail.clear();
-                if member.settings.kernel == "pi" {
+                let (engine, session) = member.engine_for(Some(&q));
+                let (engine, session) = (engine.clone(), session.to_owned());
+                if engine.kernel == "pi" {
                     member.effective_permission = Some(if mode == model::Permission::Auto {
                         member.permission_detail = "Pi 不提供自动审批，涉及更改的工具会询问你".into();
                         model::Permission::Ask
@@ -189,6 +194,8 @@ pub fn actor(app: App, aid: &str, rx: mpsc::Receiver<Control>) {
                 }
                 let mut member = member.clone();
                 member.permission = mode;
+                member.settings = engine;
+                member.session = session;
                 if let Some(t) = w
                     .tasks
                     .iter_mut()

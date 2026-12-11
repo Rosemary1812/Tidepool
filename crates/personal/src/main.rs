@@ -205,10 +205,16 @@ impl App {
             "present_files" => self.present_files(&aid, args),
             "attachment_preview" => Ok(self.attachment_data(&text(args, "text"))),
             "context" => {
-                let s = snapshot()?;
+                let mut s = snapshot()?;
                 let documents = {
                     let db = self.db.lock().unwrap();
-                    documents::load(&self.root, db.state.member(&aid)?)?
+                    let member = db.state.member(&aid)?;
+                    if engine.is_some() {
+                        let (running, _) = member.running_engine();
+                        s.settings.kernel.clone_from(&running.kernel);
+                        s.settings.workspace.clone_from(&running.workspace);
+                    }
+                    documents::load(&self.root, member)?
                 };
                 Ok(
                     json!({"agent_documents":{"profile": documents.profile, "memory": documents.memory, "memory_revision":documents.memory_revision},"agent_id":aid,"name":s.settings.name,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
@@ -255,6 +261,39 @@ impl App {
             "discover_agents" => {
                 let settings = snapshot()?.settings;
                 Ok(json!(connection::discover(&settings)?))
+            }
+            "rename_agent" => {
+                let name = required(args, "name")?;
+                self.edit(|w| {
+                    if w.members.values().any(|m| m.id != aid && m.settings.name == name) {
+                        return Err("已有同名 Agent".into());
+                    }
+                    let member = w.member_mut(&aid)?;
+                    if member.setup() != "ready" {
+                        return Err("请先完成本地 Agent 的连接".into());
+                    }
+                    member.settings.name = name;
+                    Ok(json!(true))
+                })
+            }
+            "engine_models" | "switch_engine" => {
+                let mut candidate: Settings = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+                let selected = snapshot()?.settings;
+                if selected.kernel.is_empty() {
+                    return Err("请先完成本地 Agent 的连接".into());
+                }
+                candidate.name.clone_from(&selected.name);
+                candidate.workspace.clone_from(&selected.workspace);
+                candidate.duty.clone_from(&selected.duty);
+                model::kernel(&candidate.kernel)?;
+                candidate.validate_acp()?;
+                if method == "engine_models" {
+                    return Ok(json!(connection::models(&candidate)?));
+                }
+                connection::probe(&candidate)?;
+                self.edit(|w| w.switch_engine(&aid, &selected, candidate))?;
+                self.wake(&aid);
+                Ok(json!(true))
             }
             "connect_agent" => {
                 let mut settings: Settings =
@@ -322,7 +361,7 @@ impl App {
                     {
                         return Err("已有同名 Agent".into());
                     }
-                    let outstanding=w.tasks.iter().filter(|t|(t.requester_id==aid||t.assignee_id==aid)&&!matches!(t.status.as_str(),"completed"|"cancelled"|"failed")).map(|t|json!({"id":t.id,"title":t.title,"goal":t.goal,"status":t.status,"revision":t.revision,"requester":t.requester_id,"assignee":t.assignee_id})).collect::<Vec<_>>();
+                    let outstanding = w.outstanding(&aid);
                     let a = w.member_mut(&aid)?;
                     if a.queue.iter().any(|q| q.status == "sending") {
                         return Err("请等待当前回合结束后切换设置".into());
@@ -338,28 +377,7 @@ impl App {
                     {
                         a.effective_permission = None;
                         a.permission_detail.clear();
-                        a.session = id();
-                        let context = a.messages.iter().rev().take(24).collect::<Vec<_>>();
-                        let context = context
-                            .into_iter()
-                            .rev()
-                            .map(|m| format!("{}: {}", m.role, m.text))
-                            .collect::<Vec<_>>()
-                            .join("\n");
-                        if !context.is_empty() || !outstanding.is_empty() {
-                            let handoff = Input {
-                                id: id(),
-                                text: format!(
-                                    "内核交接历史（供参考，不重做任何既往动作）：\n{context}\n未完成事项：{}" ,json!(outstanding)
-                                ),
-                                assignment: None,
-                                permission_cap: None,
-                                status: "handoff".into(),
-                                revision: 0,
-                            };
-                            a.queue.retain(|q| q.status != "handoff");
-                            a.queue.insert(0, handoff);
-                        }
+                        a.start_session(outstanding);
                     }
                     a.settings = settings;
                     a.status = "idle".into();
@@ -790,7 +808,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .and_then(|_| app.api(&method, args, Some(&aid)));
                 respond(req, result);
             });
-        } else if method == "connect_agent" && engine.is_none() {
+        } else if matches!(method.as_str(), "connect_agent" | "engine_models" | "switch_engine") && engine.is_none() {
             // A CLI handshake can take seconds. Keep snapshots and active engines responsive.
             let app = app.clone();
             std::thread::spawn(move || respond(req, app.api(&method, &request["args"], None)));

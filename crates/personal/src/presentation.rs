@@ -49,7 +49,7 @@ impl App {
         self.edit(|w| {
             let member = w.member_mut(aid)?;
             content.agent_id = aid.into();
-            content.session = member.session.clone();
+            content.session = member.running_engine().1.to_owned();
             let active = member.queue.iter().find(|q| q.status == "sending");
             let reply_to = active
                 .and_then(|q| member.messages.iter().find(|m| m.id == q.id))
