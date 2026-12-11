@@ -150,11 +150,19 @@ function AgentSetup(p: { agentId: string; initial: Settings; migration: boolean;
 }
 function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
   const engineOpen = signal(false);
+  const engine = () => p.value.kernel === "custom" && p.value.acpName ? p.value.acpName : kernelLabels[p.value.kernel] ?? p.value.kernel;
+  const model = () => {
+    if (p.value.kernel === "pi") return p.value.model;
+    if (p.value.kernel === "claude" || p.value.kernel === "codex") return "";
+    return p.value.acpModel;
+  };
   if (p.identity) return <SettingsEditor {...p} />;
-  return <View testID="settings-panel" style={{ gap: 18 }}>
-    <Button testID="engine-settings" accessibilityLabel="运行引擎" onPress={() => engineOpen.set(true)} style={{ ...row, paddingVertical: 12 }}>
-      <Text style={{ flex: 1, fontSize: 15, fontWeight: "600", color: c.text }}>运行引擎</Text>
-      <Text style={{ fontSize: 13, color: c.muted }}>{`${p.value.kernel === "custom" && p.value.acpName ? p.value.acpName : kernelLabels[p.value.kernel] ?? p.value.kernel} · ${!["pi", "claude", "codex"].includes(p.value.kernel) ? p.value.acpModel || "默认模型" : p.value.kernel === "pi" ? p.value.model || "默认模型" : "默认模型"}  ›`}</Text>
+  return <View testID="settings-panel" style={{ alignItems: "center", maxWidth: "100%" }}>
+    <Button testID="engine-settings" accessibilityLabel={`运行引擎 · ${engine()} · ${model() || "默认模型"}`} onPress={() => engineOpen.set(true)}
+      hoverStyle={{ backgroundColor: c.bubble }} focusVisibleStyle={{ borderWidth: 1, borderColor: c.accent }}
+      style={{ ...row, maxWidth: "100%", minHeight: 28, paddingHorizontal: 10, borderRadius: 8 }}>
+      <Text style={{ flexShrink: 1, fontSize: 13, color: c.muted, numberOfLines: 1 }}>{`${engine()} · ${model() || "默认模型"}`}</Text>
+      <Text style={{ fontSize: 16, color: c.muted }}>›</Text>
     </Button>
     <If when={engineOpen()}><SettingsEditor {...p} close={() => engineOpen.set(false)} /></If>
   </View>;
@@ -562,11 +570,14 @@ function App() {
     <If when={panel() === "profile"}><View style={{ ...(viewport().width < 700 ? { position: "absolute", top: 0, right: 0, bottom: 0, width: Math.min(360, viewport().width) } : { width: 360 }), borderLeftWidth: 1, borderColor: c.line, backgroundColor: c.paper, paddingHorizontal: 20, paddingTop: 28, paddingBottom: 20 }}>
       <View testID="task-panel" style={{ flex: 1, gap: 12 }}>
         <View style={{ ...row, justifyContent: "flex-end" }}><Action label="关闭事项面板" icon="×" onPress={closePanel} /></View>
+        <View style={{ alignItems: "center", gap: 3, paddingBottom: 14, borderBottomWidth: 1, borderColor: c.line }}>
+          <Avatar mascot={agentMascot(agentId())} size={60} state={avatarActivity()} />
+          <Text style={{ fontSize: 21, fontWeight: "600", color: c.text }}>{state()?.settings.name ?? ""}</Text>
+          <If when={state()?.setup === "ready"}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity={false} save={s => Personal.saveSettings(agentId(), s)} close={() => {}} /></If>
+        </View>
         <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 18 }}>
           <If when={selected()} else={<View style={{ gap: 20 }}>
-            <View style={{ alignItems: "center", gap: 10, paddingTop: 4, paddingBottom: 12 }}><Avatar mascot={agentMascot(agentId())} size={84} state={avatarActivity()} /><Text style={{ fontSize: 19, fontWeight: "600", color: c.text }}>{state()?.settings.name ?? ""}</Text></View>
             <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>最近活动</Text><If when={!tasks().length}><Text style={{ fontSize: 14, color: c.muted, paddingVertical: 8 }}>暂时没有新的待办</Text></If><Each of={tasks().slice(0, showAll() ? undefined : 5)}>{t => <TaskRow task={t} />}</Each><If when={tasks().length > 5}><Action label={showAll() ? "收起" : "查看全部"} onPress={() => showAll.set(!showAll())} /></If></View>
-            <If when={state()?.setup === "ready"}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity={false} save={s => Personal.saveSettings(agentId(), s)} close={() => {}} /></If>
           </View>}><TaskDetail task={task} /></If>
         </Scroll>
       </View>
