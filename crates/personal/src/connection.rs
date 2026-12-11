@@ -56,5 +56,5 @@ pub fn inventory(settings: &Settings, profiles: &[crate::local_settings::AcpProf
 }
 
 pub fn models(settings: &Settings) -> Result<Vec<personal::EngineModel>, String> {
-    serde_json::from_value(run("models", settings)?).map_err(|e| e.to_string())
+    serde_json::from_value(run("models", settings, &serde_json::json!(settings))?).map_err(|e| e.to_string())
 }
