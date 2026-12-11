@@ -51,7 +51,7 @@ export function createGlobalSettings() {
   };
 }
 
-export function GlobalSettings(p: { settings: ReturnType<typeof createGlobalSettings>; viewport: { width: number; height: number }; manageAgent: () => void }) {
+export function GlobalSettings(p: { settings: ReturnType<typeof createGlobalSettings>; viewport: { width: number; height: number } }) {
   const s = p.settings;
   const width = () => Math.min(764, p.viewport.width - 24);
   const height = () => Math.min(480, p.viewport.height - 28);
@@ -83,7 +83,6 @@ export function GlobalSettings(p: { settings: ReturnType<typeof createGlobalSett
           <Text style={{ color: c.text, fontSize: 15, fontWeight: "600" }}>聊天字号</Text>
           <View style={row}><Each of={[...sizes]}>{item => <SettingButton id={`chat-font-${item().value}`} label={`${item().label}字号`} text={item().label} selected={s.fontSize() === item().value} disabled={s.changingSize()} onPress={() => { void s.chooseSize(item().value); }} />}</Each></View>
           <Text testID="font-preview" style={{ padding: 10, fontSize: s.fontSize(), lineHeight: s.fontSize() + 6, color: c.text, backgroundColor: c.paper, borderRadius: 8 }}>今天，想一起处理什么？</Text></View>
-        <View style={{ alignItems: "flex-start" }}><SettingButton label="管理当前助手 ›" onPress={p.manageAgent} /></View>
       </Scroll></If>
       <If when={s.section() === "shortcuts"}><Scroll style={{ flex: 1 }}><Each of={[
         { action: "搜索 Agent", keys: "⌘ K" }, { action: "打开首个搜索结果", keys: "Return" },

@@ -24,8 +24,12 @@ for (const scheme of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await app.press("收起侧栏");
     await app.press("设置");
     await app.waitFor("id:app-settings");
-    await app.press("管理当前助手 ›");
+    expect(app.shows("管理当前助手 ›")).toBe(false);
+    await app.press("关闭应用设置");
+    await app.press("id:avatar");
     await app.waitFor("id:task-panel");
+    await app.press("id:engine-settings");
+    await app.waitFor("id:engine-dialog");
     const next = await open("./App.tsx", { platform: "macos", width: 1000, height: 780, colorScheme: "light", storage: app.storage(), reducedMotion: true });
     await next.waitFor("id:agent-roster");
     await next.waitUntil(() => next.viewStyle("id:agent-roster")?.backgroundColor === "#202023ff");
