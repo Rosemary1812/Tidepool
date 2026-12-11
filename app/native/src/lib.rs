@@ -190,15 +190,22 @@ impl Personal {
     /// Open a stored file or show it in Finder after a user action.
     pub async fn open_media(path: String, reveal: bool) -> Result<(), String> {
         blocking(move || {
-            let path = std::path::PathBuf::from(path).canonicalize().map_err(|e| e.to_string())?;
-            let root = personal::data_dir().canonicalize().map_err(|e| e.to_string())?;
-            if !path.starts_with(root.join("presentations")) && !path.starts_with(root.join("attachments")) {
-                return Err("文件不在附件存储中".into());
-            }
+            let path = stored_media(&path)?;
             let mut command = std::process::Command::new("/usr/bin/open");
             if reveal { command.arg("-R"); }
             let status = command.arg(&path).status().map_err(|e| e.to_string())?;
             if !status.success() { return Err("无法打开文件".into()); }
+            Ok(())
+        }).await.map_err(|e| e.to_string())?
+    }
+    /// Preview a stored attachment in the macOS Quick Look window.
+    pub async fn preview_media(path: String) -> Result<(), String> {
+        blocking(move || {
+            let file = stored_media(&path)?;
+            let status = std::process::Command::new("/usr/bin/qlmanage")
+                .arg("-p").arg(file).stdout(std::process::Stdio::null())
+                .status().map_err(|e| format!("无法启动快速查看：{e}"))?;
+            if !status.success() { return Err("无法预览此文件".into()); }
             Ok(())
         }).await.map_err(|e| e.to_string())?
     }
@@ -215,6 +222,14 @@ impl Personal {
         )
         .map_err(|e| e.to_string())
     }
+}
+fn stored_media(path: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::path::Path::new(path).canonicalize().map_err(|_| "找不到此文件，可能已移走或删除")?;
+    let root = personal::data_dir().canonicalize().map_err(|e| e.to_string())?;
+    if !path.is_file() || !(path.starts_with(root.join("presentations")) || path.starts_with(root.join("attachments"))) {
+        return Err("文件不在附件存储中".into());
+    }
+    Ok(path)
 }
 fn ensure(mut command: std::process::Command) -> Result<(), String> {
     let output = command.arg("ensure").output().map_err(|e| e.to_string())?;

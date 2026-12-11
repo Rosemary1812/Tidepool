@@ -212,6 +212,7 @@ impl Workspace {
             error: a.error.clone(),
             pi_session: a.session.clone(),
             messages: a.messages.clone(),
+            received_files: self.delegated_files(aid),
             tasks: self
                 .tasks
                 .iter()
