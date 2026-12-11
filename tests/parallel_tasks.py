@@ -33,6 +33,14 @@ def peer(directory):
             "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}}})
         emit(id=prompt_id, result={"stopReason": "end_turn"})
 
+    def call_tool(name, arguments):
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": name, "arguments": arguments}}
+        raw = subprocess.check_output([bridge["command"], *bridge["args"]],
+                                      input=json.dumps(call) + "\n", text=True)
+        result = json.loads(raw)["result"]
+        assert not result.get("isError"), result
+
     while True:
         if pending:
             key, prompt_id = pending
@@ -62,15 +70,10 @@ def peer(directory):
             emit(id=pending[1], result={"stopReason": "cancelled"})
             pending = None
         elif method == "session/prompt":
-            message = params["prompt"][-1]["text"]
+            message = params["prompt"][-1]["text"].rsplit("\n\n当前输入：\n", 1)[-1]
             if message == "DISPATCH_PAIR":
                 for name in ("first", "second"):
-                    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-                        "name": "task_start", "arguments": {"title": name, "goal": "JOB-" + name}}}
-                    raw = subprocess.check_output([bridge["command"], *bridge["args"]],
-                                                  input=json.dumps(call) + "\n", text=True)
-                    result = json.loads(raw)["result"]
-                    assert not result.get("isError"), result
+                    call_tool("task_start", {"title": name, "goal": "JOB-" + name})
                 finish(rid, "已派发两项工作。")
                 continue
             markers = re.findall(r"JOB-([a-z]+)", message)
@@ -78,6 +81,10 @@ def peer(directory):
                 finish(rid, "收到。")
                 continue
             key = markers[-1]
+            if key == "delivery":
+                output = Path("交付说明.md")
+                output.write_text("来自独立后台任务")
+                call_tool("present_files", {"files": [{"path": str(output)}]})
             record = {"session": session, "cwd": os.getcwd(), "permission": mode}
             with (directory / (key + ".jsonl")).open("a") as log:
                 print(json.dumps(record), file=log)
