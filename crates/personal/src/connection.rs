@@ -16,7 +16,7 @@ fn run(action: &str, settings: &Settings) -> Result<Value, String> {
     command
         .arg(adapter.with_file_name("connection.py"))
         .arg(action);
-    if action == "probe" {
+    if action != "discover" {
         command.current_dir(&settings.workspace);
         let profile = personal::data_dir().join("pi-profile");
         if settings.kernel == "pi"
@@ -48,4 +48,8 @@ pub fn discover(settings: &Settings) -> Result<Vec<String>, String> {
 
 pub fn probe(settings: &Settings) -> Result<(), String> {
     run("probe", settings).map(|_| ())
+}
+
+pub fn models(settings: &Settings) -> Result<Vec<personal::EngineModel>, String> {
+    serde_json::from_value(run("models", settings)?).map_err(|e| e.to_string())
 }

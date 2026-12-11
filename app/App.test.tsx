@@ -39,9 +39,11 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     expect(app.shows("Pi 程序路径")).toBe(false);
     expect(app.shows("工作目录")).toBe(false);
     await app.press("id:engine-settings");
-    await app.press("选择 Agent 内核");
-    await app.press("Pi");
+    await app.press("id:engine-manage");
+    await app.press("id:manage-choice-pi");
     expect(app.shows("Pi 程序路径")).toBe(true);
+    await app.press("id:engine-return");
+    await app.waitFor("id:engine-apply");
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:engine-dialog"));
     expect(app.value("id:composer")).toBe("主聊天草稿");
