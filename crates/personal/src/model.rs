@@ -83,7 +83,7 @@ impl Member {
             id: self.id.clone(),
             name: self.settings.name.clone(),
             kernel: self.settings.kernel.clone(),
-            duty: self.settings.duty.clone(),
+            duty: String::new(),
             status: self.status.clone(),
             activity: self.activity.clone(),
         }
@@ -129,7 +129,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(root: &std::path::Path) -> Self {
         let main = Member::new(Settings {
-            duty: "协助用户安排和跟进工作".into(),
+            duty: String::new(),
             workspace: root.join("workspace").to_string_lossy().into_owned(),
             pi_path: std::env::var("PERSONAL_PI").unwrap_or_else(|_| "pi".into()),
             codex_path: std::env::var("PERSONAL_CODEX").unwrap_or_else(|_| "codex".into()),
@@ -197,13 +197,12 @@ impl Workspace {
     pub fn create(&mut self, caller: &str, args: &Value) -> Result<Value, String> {
         self.member(caller)?.require_connection()?;
         let name = required(args, "name")?;
-        let duty = required(args, "duty")?;
         if self.members.values().any(|a| a.settings.name == name) {
             return Err("已有同名 Agent，请选择该身份或使用新名字".into());
         }
         let mut settings = self.member(caller)?.settings.clone();
         settings.name = name;
-        settings.duty = duty;
+        settings.duty.clear();
         if let Some(k) = args["kernel"].as_str() {
             settings.kernel = kernel(k)?.into()
         }
@@ -214,7 +213,7 @@ impl Workspace {
         let member = Member::new(settings);
         let summary = member.summary();
         self.member_mut(caller)?.link(
-            format!("已创建 {} · {}", summary.name, summary.duty),
+            format!("已创建 {}", summary.name),
             &summary.id,
             "",
         );
@@ -596,7 +595,7 @@ mod tests {
         text(
             &w.create(
                 owner,
-                &json!({"name":name,"duty":"负责测试","kernel":kernel}),
+                &json!({"name":name,"kernel":kernel}),
             )
             .unwrap(),
             "id",

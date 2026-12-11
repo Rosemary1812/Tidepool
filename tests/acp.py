@@ -40,6 +40,26 @@ def fixture():
             result = {}
         elif method == 'session/prompt':
             assert params['sessionId'] == 'fixture-session'
+            assert 'agent_documents' in params['prompt'][0]['text']
+            assert '# 记忆' in params['prompt'][0]['text']
+            assert '# Agent 身份' in params['prompt'][0]['text']
+            if params['prompt'][-1]['text'] == 'memory conflict check':
+                def memory_tool(name, **arguments):
+                    packet = {'jsonrpc':'2.0','id':1,'method':'tools/call',
+                              'params':{'name':name,'arguments':arguments}}
+                    reply = subprocess.check_output([bridge['command'], *bridge['args']],
+                        input=json.dumps(packet)+'\n', text=True)
+                    return json.loads(reply)['result']
+                read = memory_tool('memory_read')
+                assert not read['isError']
+                previous = json.loads(read['content'][0]['text'])
+                changed = previous['content']+'\n- first edit'
+                assert not memory_tool('memory_update',revision=previous['revision'],content=changed)['isError']
+                stale = memory_tool('memory_update',revision=previous['revision'],content='overwrite')
+                assert stale['isError'] and 'memory_read' in stale['content'][0]['text']
+                current = json.loads(memory_tool('memory_read')['content'][0]['text'])
+                assert current['content'] == changed and current['revision'] != previous['revision']
+                assert not memory_tool('memory_update',revision=current['revision'],content=changed+'\n- merged')['isError']
             prompt_id = rpc['id']
             if params['prompt'][-1]['text'] == 'history check':
                 assert not loaded and 'False:reject_once' in params['prompt'][0]['text']
@@ -92,7 +112,7 @@ def test():
                 assert rpc('snapshot')['settings']['acp_name'] == '协议测试'
                 return
             for index, decision in enumerate(['decline','accept']):
-                rpc('chat', id=str(index), text='permission check')
+                rpc('chat', id=str(index), text='permission check' if index == 0 else 'memory conflict check')
                 def permission():
                     snap = rpc('snapshot')
                     if snap['error']:
@@ -108,6 +128,7 @@ def test():
                     proc.wait(timeout=10)
                     (home/'endpoint.json').unlink(missing_ok=True)
                     proc = start()
+            assert rpc('memory_read')['content'].endswith('- first edit\n- merged')
             for kernel in presets:
                 rpc('settings', **{**settings, 'kernel':kernel})
                 rpc('chat', id=kernel, text='preset check')

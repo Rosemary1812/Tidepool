@@ -44,10 +44,6 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     expect(app.shows("Pi 程序路径")).toBe(true);
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:settings-panel"));
-    await app.press("id:avatar");
-    await app.press("记住的事");
-    await app.keyboard.press("escape");
-    await app.waitUntil(() => !app.shows("id:memory-panel"));
     expect(app.value("id:composer")).toBe("主聊天草稿");
   });
 }

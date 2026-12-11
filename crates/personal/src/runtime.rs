@@ -90,7 +90,6 @@ fn start(app: &App, member: &Member, token: &str) -> Result<Process, String> {
         .env("PERSONAL_AGENT_SESSION", &member.session)
         .env("PERSONAL_AGENT_DIR", &dir)
         .env("PERSONAL_AGENT_NAME", &settings.name)
-        .env("PERSONAL_AGENT_DUTY", &settings.duty)
         .env("PERSONAL_ACP_COMMAND", &settings.acp_command)
         .env("PERSONAL_ACP_ARGS", json!(&settings.acp_args).to_string())
         .env("PERSONAL_ACP_MODEL", &settings.acp_model)
