@@ -3,6 +3,7 @@ import { Button, Dialog, Input, TextView, Tooltip } from "nsh/base";
 import { currentWindow, Tray } from "nsh/desktop";
 import { Personal } from "personal/native";
 import { AttachmentPreview, Media } from "./Media";
+import { gear16, markGithub16 } from "./vendor/octicons/paths";
 import avatar from "./assets/avatar.svg";
 import { mascotForAgent, type Mascot } from "./sea-mascots";
 import { GenUI } from "./GenUI";
@@ -40,7 +41,7 @@ const activeTask = (t: Task) => ["queued", "starting", "running", "approval", "s
 
 function Action(p: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; id?: string; icon?: string }) {
   return <Button testID={p.id} accessibilityLabel={p.label} disabled={p.disabled} onPress={p.onPress}
-    tooltip={<Tooltip style={{ padding: 7, borderRadius: 7, backgroundColor: c.text }}><Text style={{ fontSize: 12, color: c.paper }}>{p.label}</Text></Tooltip>}
+    tooltip={p.icon ? <Tooltip style={{ padding: 7, borderRadius: 7, backgroundColor: c.text }}><Text style={{ fontSize: 12, color: c.paper }}>{p.label}</Text></Tooltip> : undefined}
     hoverStyle={{ backgroundColor: p.primary ? "#2956d6" : c.bubble }} focusVisibleStyle={{ borderColor: c.accent, borderWidth: 2 }}
     style={{ paddingHorizontal: p.icon ? 0 : 12, paddingVertical: p.icon ? 0 : 7, width: p.icon ? 32 : undefined, height: p.icon ? 32 : undefined, justifyContent: "center", alignItems: "center", borderRadius: 16, backgroundColor: p.primary ? c.accent : "transparent", opacity: p.disabled ? 0.35 : 1 }}>
     <Text style={{ fontSize: p.icon ? 20 : 13, color: p.primary ? "#ffffff" : c.muted }}>{p.icon ?? p.label}</Text>
@@ -148,7 +149,13 @@ function AgentSetup(p: { agentId: string; initial: Settings; migration: boolean;
     </View>
   </Scroll>;
 }
-function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
+type WindowSize = { width: number; height: number };
+function centeredDialog(viewport: WindowSize, preferredWidth: number, preferredHeight: number): ViewStyle {
+  const width = Math.min(preferredWidth, viewport.width - 32);
+  const height = Math.min(preferredHeight, viewport.height - 32);
+  return { position: "absolute", left: (viewport.width - width) / 2, top: (viewport.height - height) / 2, width, height, padding: 24, gap: 18, borderRadius: 24, backgroundColor: c.card };
+}
+function SettingsPanel(p: { viewport: WindowSize; value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
   const engineOpen = signal(false);
   if (p.identity) return <SettingsEditor {...p} />;
   return <View testID="settings-panel" style={{ gap: 18 }}>
@@ -159,13 +166,13 @@ function SettingsPanel(p: { value: Settings; mascot: Mascot; identity: boolean; 
     <If when={engineOpen()}><SettingsEditor {...p} close={() => engineOpen.set(false)} /></If>
   </View>;
 }
-function SettingsEditor(p: { value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
+function SettingsEditor(p: { viewport: WindowSize; value: Settings; mascot: Mascot; identity: boolean; save: (s: Settings) => Promise<void>; close: () => void }) {
   const name = signal(p.value.name), pi = signal(p.value.piPath), codex = signal(p.value.codexPath), provider = signal(p.value.provider), model = signal(p.value.model);
   const kernel = signal(p.value.kernel);
   const acpName = signal(p.value.acpName), acpCommand = signal(p.value.acpCommand);
   const acpArgs = signal(JSON.stringify(p.value.acpArgs)), acpModel = signal(p.value.acpModel);
   const isAcp = () => !["pi", "claude", "codex"].includes(kernel());
-  const advanced = signal(true), choosingKernel = signal(false), saving = signal(false), saved = signal(false), error = signal("");
+  const choosingKernel = signal(false), saving = signal(false), saved = signal(false), error = signal("");
   async function save() {
     saving.set(true); error.set(""); saved.set(false);
     try {
@@ -174,12 +181,9 @@ function SettingsEditor(p: { value: Settings; mascot: Mascot; identity: boolean;
       await p.save({ ...p.value, acpArgs: args, acpName: acpName(), acpCommand: acpCommand().trim(), acpModel: acpModel().trim(), name: name().trim() || p.value.name, kernel: kernel(), workspace: p.value.workspace, piPath: pi(), codexPath: codex(), provider: provider(), model: model() }); saved.set(true); p.close(); }
     catch (e) { error.set(String(e)); } finally { saving.set(false); }
   }
-  const content = <>
-    <If when={p.identity}><View style={row}><Text style={{ flex: 1, fontSize: 18, fontWeight: "600", color: c.text }}>Agent 身份</Text><Action label="关闭设置" icon="×" onPress={p.close} /></View></If>
+  const fields = <>
     <View style={{ gap: 16 }}>
       <If when={p.identity} else={<View style={{ gap: 14 }}>
-        <View style={row}><Text style={{ flex: 1, fontSize: 18, fontWeight: "600", color: c.text }}>运行引擎</Text><Action label="关闭设置" icon="×" onPress={p.close} /></View>
-        <If when={advanced()}><View style={{ gap: 14 }}>
         <Button accessibilityLabel="选择 Agent 内核" onPress={() => choosingKernel.set(!choosingKernel())} style={{ ...row, paddingVertical: 8 }}><Text style={{ flex: 1, fontSize: 13, color: c.text }}>Agent 内核</Text><Text style={{ fontSize: 13, color: c.muted }}>{`${kernelLabels[kernel()] ?? kernel()}  ${choosingKernel() ? "⌄" : "›"}`}</Text></Button>
         <If when={choosingKernel()}><View style={{ ...row, flexWrap: "wrap" }}><Each of={Object.keys(kernelLabels)}>{k => <Action label={k() === "custom" && acpName() ? acpName() : kernelLabels[k()] ?? k()} primary={kernel() === k()} onPress={() => { if (kernel() !== k()) acpModel.set(""); kernel.set(k()); choosingKernel.set(false); saved.set(false); }} />}</Each></View></If>
         <If when={kernel() === "custom"}><View style={{ gap: 8 }}>
@@ -191,15 +195,19 @@ function SettingsEditor(p: { value: Settings; mascot: Mascot; identity: boolean;
           <If when={kernel() === "pi"}><Field label="Pi 程序路径" value={pi()} onChange={v => { pi.set(v); saved.set(false); }} /></If><If when={kernel() === "codex"}><Field label="Codex 程序路径" value={codex()} onChange={v => { codex.set(v); saved.set(false); }} /></If>
           <If when={kernel() === "pi"}><Field label="模型提供方" value={provider()} onChange={v => { provider.set(v); saved.set(false); }} placeholder="使用 Pi 默认配置" /><Field label="模型" value={model()} onChange={v => { model.set(v); saved.set(false); }} placeholder="使用 Pi 默认模型" /></If>
           <Text style={{ fontSize: 12, color: c.muted }}>使用本机登录信息。更换内核后，身份和事项继续保留。</Text>
-        </View></If>
       </View>}><View style={{ alignItems: "center", paddingBottom: 8 }}><Avatar mascot={p.mascot} size={80} state="idle" static /></View><Field label="名字" focus value={name()} onChange={name.set} /></If>
       <If when={error()}><Text style={{ fontSize: 13, color: "#b45147" }}>{error()}</Text></If>
     </View>
-    <If when={p.identity || advanced()}><Action label={saving() ? "正在保存…" : saved() ? "已保存" : "保存"} primary disabled={saving()} onPress={() => { void save(); }} /></If>
   </>;
-  return p.identity
-    ? <Dialog testID="settings-panel" accessibilityLabel="编辑助手" onOpenChange={e => { if (!e.open) p.close(); }} backdropStyle={{ backgroundColor: "#00000025" }} style={{ width: 360, maxWidth: "92%", maxHeight: "85%", padding: 24, gap: 18, borderRadius: 24, backgroundColor: c.card }}>{content}</Dialog>
-    : <Dialog testID="engine-dialog" accessibilityLabel="运行引擎设置" onOpenChange={e => { if (!e.open) p.close(); }} backdropStyle={{ backgroundColor: "#00000025" }} style={{ width: 420, maxWidth: "92%", maxHeight: "85%", padding: 24, gap: 18, borderRadius: 24, backgroundColor: c.card }}>{content}<Action label="取消" onPress={p.close} /></Dialog>;
+  return <Dialog testID={p.identity ? "settings-panel" : "engine-dialog"} accessibilityLabel={p.identity ? "编辑助手" : "运行引擎设置"} onOpenChange={e => { if (!e.open) p.close(); }} backdropStyle={{ backgroundColor: "#00000025" }}
+    style={centeredDialog(p.viewport, p.identity ? 360 : 420, p.identity ? 310 : 540)}>
+    <View style={row}><Text style={{ flex: 1, fontSize: 18, fontWeight: "600", color: c.text }}>{p.identity ? "Agent 身份" : "运行引擎"}</Text><Action label="关闭设置" icon="×" onPress={p.close} /></View>
+    <Scroll style={{ flex: 1 }} contentStyle={{ gap: 16 }}>{fields}</Scroll>
+    <View style={{ ...row, justifyContent: "flex-end" }}>
+      <If when={!p.identity}><Action label="取消" onPress={p.close} /></If>
+      <Action label={saving() ? "正在保存…" : saved() ? "已保存" : "保存"} primary disabled={saving()} onPress={() => { void save(); }} />
+    </View>
+  </Dialog>;
 }
 function App() {
   const mainAgentId = signal("");
@@ -322,16 +330,28 @@ function App() {
     return roster().filter(a => [a.name, a.activity, a.lastMessage].some(value => value.toLocaleLowerCase().includes(query)));
   };
   function SidebarIcon(p: { kind: "search" | "collapse" | "settings" | "github"; label: string; onPress: () => void }) {
-    const paths = { search: "M16 10a6 6 0 1 1-12 0a6 6 0 0 1 12 0M14.5 14.5L20 20", collapse: "M4 5h16v14H4ZM9 5v14", settings: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4M19 12a7 7 0 1 1-14 0a7 7 0 0 1 14 0M15 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0", github: "M9 19c-4 1.2-4-2-5-2.5M14.5 21v-3.1c0-.9.1-1.3-.4-1.8 3.2-.4 6.4-1.6 6.4-7A5.4 5.4 0 0 0 19 5.4a5 5 0 0 0-.2-3s-1.2-.4-3.8 1.5a13 13 0 0 0-6 0C6.4 2 5.2 2.4 5.2 2.4a5 5 0 0 0-.2 3A5.4 5.4 0 0 0 3.5 9c0 5.4 3.2 6.6 6.4 7-.4.4-.5 1-.4 1.8V21" };
+    const paths = { search: "M16 10a6 6 0 1 1-12 0a6 6 0 0 1 12 0M14.5 14.5L20 20", collapse: "M4 5h16v14H4ZM9 5v14", settings: gear16, github: markGithub16 };
     const path = new Path2D(paths[p.kind]);
+    const footer = p.kind === "settings" || p.kind === "github";
+    const size = p.kind === "settings" ? 19 : p.kind === "github" ? 17 : 22;
     return <Button accessibilityLabel={p.label} onPress={p.onPress} tooltip={<Tooltip><Text>{p.label}</Text></Tooltip>} hoverStyle={{ backgroundColor: c.bubble }} focusVisibleStyle={{ borderWidth: 2, borderColor: c.accent }} style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: p.kind === "search" ? c.card : "transparent" }}>
-      <Canvas style={{ width: 22, height: 22 }} draw={cx => { cx.strokeStyle = c.text; cx.lineWidth = 1.6; cx.stroke(path); }} />
+      <Canvas style={{ width: size, height: size }} draw={cx => {
+        if (footer) {
+          cx.fillStyle = dark() ? "#B8B6BE" : "#65636B";
+          cx.scale(size / 16, size / 16);
+          cx.fill(path);
+        } else {
+          cx.strokeStyle = c.text;
+          cx.lineWidth = 1.6;
+          cx.stroke(path);
+        }
+      }} />
     </Button>;
   }
   function AgentEntry(p: { agent: () => Agent; pinned?: boolean; result?: boolean }) {
     const small = () => compact() && !p.result;
     return <Button testID={`${p.result ? "search-agent" : "agent"}-${p.agent().name}`} accessibilityLabel={`打开 ${p.agent().name}`} onPress={() => openAgent(p.agent().id)}
-      tooltip={<Tooltip><Text>{p.agent().name} · {preview(p.agent())}</Text></Tooltip>}
+      tooltip={small() ? <Tooltip><Text>{p.agent().name} · {preview(p.agent())}</Text></Tooltip> : undefined}
       hoverStyle={{ backgroundColor: c.bubble }} focusVisibleStyle={{ borderWidth: 2, borderColor: c.accent }}
       style={{ flexDirection: p.pinned || small() ? "column" : "row", alignItems: "center", gap: 9, padding: small() ? 6 : 10, minHeight: small() ? 58 : 66, borderRadius: 16, backgroundColor: agentId() === p.agent().id ? c.bubble : "transparent", alignSelf: p.pinned ? "center" : "stretch", width: p.pinned ? (small() ? 58 : 108) : undefined }}>
       <Avatar id={`roster-avatar-${p.agent().id}`} name={p.agent().name} mascot={agentMascot(p.agent().id)} size={p.pinned && !small() ? 64 : 42} state={rosterState(p.agent())} static={rosterState(p.agent()) === "idle"} />
@@ -566,20 +586,21 @@ function App() {
           <If when={selected()} else={<View style={{ gap: 20 }}>
             <View style={{ alignItems: "center", gap: 10, paddingTop: 4, paddingBottom: 12 }}><Avatar mascot={agentMascot(agentId())} size={84} state={avatarActivity()} /><Text style={{ fontSize: 19, fontWeight: "600", color: c.text }}>{state()?.settings.name ?? ""}</Text></View>
             <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>最近活动</Text><If when={!tasks().length}><Text style={{ fontSize: 14, color: c.muted, paddingVertical: 8 }}>暂时没有新的待办</Text></If><Each of={tasks().slice(0, showAll() ? undefined : 5)}>{t => <TaskRow task={t} />}</Each><If when={tasks().length > 5}><Action label={showAll() ? "收起" : "查看全部"} onPress={() => showAll.set(!showAll())} /></If></View>
-            <If when={state()?.setup === "ready"}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity={false} save={s => Personal.saveSettings(agentId(), s)} close={() => {}} /></If>
+            <If when={state()?.setup === "ready"}><SettingsPanel viewport={viewport()} mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity={false} save={s => Personal.saveSettings(agentId(), s)} close={() => {}} /></If>
           </View>}><TaskDetail task={task} /></If>
         </Scroll>
       </View>
     </View></If>
     </View>
-    <If when={settingsOpen()}><Dialog testID="app-settings" accessibilityLabel="设置" onOpenChange={e => { if (!e.open) settingsOpen.set(false); }} backdropStyle={{ backgroundColor: "#00000030" }} style={{ width: 400, maxWidth: "92%", padding: 24, gap: 20, borderRadius: 24, backgroundColor: c.card }}>
+    <If when={settingsOpen()}><Dialog testID="app-settings" accessibilityLabel="设置" onOpenChange={e => { if (!e.open) settingsOpen.set(false); }} backdropStyle={{ backgroundColor: "#00000030" }} style={centeredDialog(viewport(), 400, 310)}>
       <View style={row}><Text style={{ flex: 1, fontSize: 19, fontWeight: "600", color: c.text }}>设置</Text><Action label="关闭应用设置" icon="×" onPress={() => settingsOpen.set(false)} /></View>
+      <Scroll style={{ flex: 1 }} contentStyle={{ gap: 20 }}>
       <View style={{ gap: 10 }}><Text style={{ fontSize: 14, fontWeight: "600", color: c.text }}>外观</Text><Text style={{ fontSize: 13, color: c.muted }}>选择 Tidepool 的显示方式。</Text>
         <View style={{ ...row, flexWrap: "wrap" }}><Each of={[{ value: "system", label: "跟随系统" }, { value: "light", label: "浅色" }, { value: "dark", label: "深色" }] satisfies { value: "system" | "light" | "dark"; label: string }[]}>{option => <Action label={option().label} primary={appearance() === option().value} onPress={() => { void chooseAppearance(option().value); }} />}</Each></View>
       </View>
       <View style={{ gap: 8, paddingTop: 16, borderTopWidth: 1, borderColor: c.line, alignItems: "flex-start" }}><Text style={{ fontSize: 14, fontWeight: "600", color: c.text }}>当前助手</Text><Text style={{ fontSize: 13, lineHeight: 20, color: c.muted }}>内核、模型和工作目录分别属于每位助手。</Text><Action label="管理当前助手 ›" onPress={() => { settingsOpen.set(false); selected.set(""); panel.set("profile"); }} /></View>
       <If when={settingsError()}><Text style={{ fontSize: 12, color: "#b45147" }}>{settingsError()}</Text></If>
-    </Dialog></If>
+    </Scroll></Dialog></If>
     <If when={searchOpen()}><Dialog testID="agent-search" accessibilityLabel="搜索 Agent" onOpenChange={e => { if (!e.open) closeSearch(); }} backdropStyle={{ backgroundColor: "#00000030" }} style={{ position: "absolute", top: Math.max(48, viewport().height * 0.12), left: Math.max(16, (viewport().width - 480) / 2), width: Math.min(480, viewport().width - 32), maxHeight: viewport().height * 0.75, padding: 16, gap: 12, borderRadius: 22, backgroundColor: c.card }}>
       <View style={row}><Input testID="agent-search-input" accessibilityLabel="搜索名称或最近消息" autoFocus value={searchQuery()} onChange={e => searchQuery.set(e.value)} onCompositionChange={e => composing.set(e.composing)} placeholder="搜索名称或最近消息…" onSubmit={() => { const first = searchResults()[0]; if (first) openAgent(first.id); }} style={{ flex: 1, height: 40, paddingHorizontal: 10, fontSize: 15, color: c.text, backgroundColor: c.bubble, borderRadius: 12 }} /><Action label="关闭搜索" icon="×" onPress={closeSearch} /></View>
       <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 4 }}><Each of={searchResults()}>{a => <AgentEntry agent={a} result />}</Each>
@@ -611,7 +632,7 @@ function App() {
       </View>
       <If when={state()?.setup === "ready"}><Composer inReply /></If>
     </Dialog></If>
-    <If when={panel() === "identity" && state()}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity save={s => Personal.saveSettings(agentId(), s)} close={closePanel} /></If>
+    <If when={panel() === "identity" && state()}><SettingsPanel viewport={viewport()} mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity save={s => Personal.saveSettings(agentId(), s)} close={closePanel} /></If>
     </>}>
       <AgentSetup agentId={agentId()} initial={state()?.settings ?? defaultSettings} migration={state()?.setup === "migration"} mascot={agentMascot(agentId())} refresh={refresh} history={() => migrating.set(false)} />
     </If></If>
