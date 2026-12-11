@@ -153,7 +153,8 @@ function EngineSummary(p: { value: Settings; open: () => void }) {
       style={{ ...row, maxWidth: "100%", minHeight: 28, paddingHorizontal: 10, borderRadius: 8 }}>
       <Text style={{ flexShrink: 1, fontSize: 13, color: c.muted, numberOfLines: 1 }}>{engineSummary(p.value)}</Text>
       <Text style={{ fontSize: 16, color: c.muted }}>›</Text>
-  </Button></View>;
+    </Button>
+  </View>;
 }
 function IdentityEditor(p: { viewport: WindowSize; value: Settings; mascot: Mascot; save: (name: string) => Promise<void>; close: () => void }) {
   const name = signal(p.value.name), saving = signal(false), error = signal("");

@@ -209,10 +209,9 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
       </Scroll>
     </View>
     <View style={{ ...row, flexWrap: "wrap", justifyContent: "flex-end", borderTopWidth: 1, borderColor: color.line, paddingTop: 12 }}>
-        <Text style={{ flex: 1, minWidth: 80, fontSize: 13, color: color.muted }}>{`新启动的任务使用 ${name(draft().kernel)}。`}</Text>
-        <Command id="engine-cancel" label="取消" disabled={saving()} press={dismiss} />
-        <Command id="engine-apply" label={saving() ? "正在验证…" : draft().kernel === original.kernel ? "验证并保存" : `切换到 ${name(draft().kernel)}`} primary disabled={saving() || modelUnavailable()} press={() => { void apply(); }} />
+      <Text style={{ flex: 1, minWidth: 80, fontSize: 13, color: color.muted }}>{`新启动的任务使用 ${name(draft().kernel)}。`}</Text>
+      <Command id="engine-cancel" label="取消" disabled={saving()} press={dismiss} />
+      <Command id="engine-apply" label={saving() ? "正在验证…" : draft().kernel === original.kernel ? "验证并保存" : `切换到 ${name(draft().kernel)}`} primary disabled={saving() || modelUnavailable()} press={() => { void apply(); }} />
     </View>
   </Dialog></If>;
 }
-
