@@ -455,7 +455,7 @@ function App() {
           </If>
           <View style={{ ...row, alignSelf: "stretch", justifyContent: "space-between" }}>
             <Action id={toggleId} label={`权限 · ${permissionLabel(state()?.permissionMode)} ▾`} onPress={() => menuFor.set(menuFor() === agentId() ? "" : agentId())} />
-            <If when={!p.inReply && !reply() && panel() !== "profile" && (busy() || tasks().some(activeTask))}><Action label="查看进展" onPress={() => panel.set("profile")} /></If>
+            <If when={!p.inReply && !reply() && panel() !== "profile" && (busy() || tasks().some(activeTask))}><Action label="查看进展" onPress={() => openActivity()} /></If>
           </View>
           <If when={state()?.effectivePermissionMode && state()?.effectivePermissionMode !== state()?.permissionMode}>
             <Text style={{ fontSize: 12, color: c.muted }}>实际使用{permissionLabel(state()?.effectivePermissionMode)}</Text>

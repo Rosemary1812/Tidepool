@@ -22,6 +22,12 @@ test("parallel tasks: direct a running task and stop its sibling", async () => {
   await app.press("id:avatar");
   await app.waitFor(activity);
   expect(app.shows(composer)).toBe(false);
+  await app.press("资料库");
+  await app.waitFor(composer);
+  expect(app.shows(activity)).toBe(false);
+  await app.press("关闭事项面板");
+  await app.press("查看进展");
+  await app.waitFor(activity);
   await app.waitFor("id:task-panel >> label:first");
   await app.press("id:task-panel >> label:first");
   await app.type("id:task-followup-input", "JOB-amended");
