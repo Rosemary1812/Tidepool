@@ -104,6 +104,30 @@ impl Settings {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
+pub struct LocalEngine {
+    pub id: String,
+    pub kernel: String,
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub model: String,
+    pub detected: bool,
+    pub path: String,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsObject))]
+pub struct UsageRow {
+    pub scope: String,
+    pub at: String,
+    pub engine: String,
+    pub input: String,
+    pub output: String,
+    pub total: String,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Agent {
     #[serde(default)]
     pub last_message: String,
@@ -140,7 +164,7 @@ pub struct Endpoint {
     pub address: String,
     pub token: String,
 }
-pub const DAEMON_PROTOCOL: u64 = 2;
+pub const DAEMON_PROTOCOL: u64 = 3;
 
 pub fn compatible_daemon(snapshot: &serde_json::Value) -> bool {
     snapshot["daemon_protocol"].as_u64().is_some_and(|version| version >= DAEMON_PROTOCOL)
@@ -173,7 +197,7 @@ pub fn call(
     )
     .map_err(|e| e.to_string())?;
     socket
-        .set_read_timeout(Some(Duration::from_secs(if method == "connect_agent" { 30 } else { 10 })))
+        .set_read_timeout(Some(Duration::from_secs(if matches!(method, "connect_agent" | "diagnose_local_engine") { 30 } else { 10 })))
         .map_err(|e| e.to_string())?;
     let body = serde_json::to_string(&serde_json::json!({"method":method,"args":args}))
         .map_err(|e| e.to_string())?;
