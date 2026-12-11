@@ -134,6 +134,11 @@ class Adapter:
         self.proc.stdin.write(json.dumps(message) + '\n')
         self.proc.stdin.flush()
 
+    def report_token_usage(self, raw, scope='turn'):
+        if isinstance(raw, dict):
+            emit('usage_report', usage={'scope': scope, 'input': raw.get('inputTokens'), 'output': raw.get('outputTokens'),
+                                        'totalTokens': raw.get('totalTokens')})
+
     def report_permission(self, mode, detail=''):
         emit('permission_mode', mode=mode, detail=detail)
 
@@ -184,6 +189,7 @@ class Adapter:
         thread = None
         turn_id = None
         turn_requested = False
+        reported_total = None
         while True:
             rpc = self.receive()
             if rpc is None:
@@ -204,6 +210,7 @@ class Adapter:
                 saved = json.loads(self.state.read_text()) if self.state.exists() else {}
                 if saved.get('tool_schema') == self.tool_schema:
                     options['threadId'] = saved['session']
+                    reported_total = saved.get('reported_total')
                     self.send(id='thread', method='thread/resume', params=options)
                 else:
                     options['dynamicTools'] = [dict(tool, type='function') for tool in schema()]
@@ -218,7 +225,7 @@ class Adapter:
                     raise RuntimeError('Codex 返回的实际权限与所选模式不符，本轮未发送')
                 self.report_permission(self.permission_mode)
                 thread = result['thread']['id']
-                self.save(thread)
+                self.save(thread, reported_total=reported_total)
                 turn_requested = True
                 self.send(id='turn', method='turn/start', params={
                     'threadId': thread, 'input': [{'type': 'text', 'text': message}],
@@ -250,6 +257,13 @@ class Adapter:
                 self.delta(p['delta'])
             elif method == 'item/completed' and p['item']['type'] == 'agentMessage':
                 self.text = p['item']['text']
+            elif method == 'thread/tokenUsage/updated' and turn_id and p.get('turnId') == turn_id and p.get('threadId') == thread:
+                usage = p.get('tokenUsage') or {}
+                cumulative = usage.get('total')
+                if cumulative is not None and cumulative != reported_total:
+                    self.report_token_usage(usage.get('last'))
+                    reported_total = cumulative
+                    self.save(thread, reported_total=cumulative)
             elif method == 'turn/completed':
                 turn = p['turn']
                 self.cancelled = turn['status'] == 'interrupted'
@@ -317,6 +331,15 @@ class Adapter:
                 elif kind == 'assistant':
                     self.save(self.binding)
                 elif kind == 'result':
+                    usage = msg.get('usage')
+                    if isinstance(usage, dict):
+                        parts = [usage.get(k) for k in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens')]
+                        input_tokens = sum(parts) if all(type(n) is int and n >= 0 for n in parts) else usage.get('input_tokens')
+                        output_tokens = usage.get('output_tokens')
+                        total = usage.get('total_tokens')
+                        if total is None and all(type(n) is int and n >= 0 for n in [*parts, output_tokens]):
+                            total = sum(parts) + output_tokens
+                        self.report_token_usage(dict(inputTokens=input_tokens, outputTokens=output_tokens, totalTokens=total))
                     if msg.get('is_error') or msg.get('subtype') != 'success':
                         raise RuntimeError(str(msg.get('result') or msg.get('errors') or msg['subtype']))
                     self.text = msg.get('result') or self.text

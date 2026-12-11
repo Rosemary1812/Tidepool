@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use personal::{Settings, Snapshot, request};
+use personal::{LocalEngine, Settings, Snapshot, UsageRow, request};
 use serde_json::{Value, json};
 async fn call(method: &'static str, args: Value) -> Result<(), String> {
     blocking(move || request(method, args).map(|_| ()))
@@ -59,6 +59,22 @@ impl Personal {
         })
         .await
         .map_err(|e| e.to_string())?
+    }
+    pub async fn local_engines() -> Result<Vec<LocalEngine>, String> {
+        blocking(|| serde_json::from_value(request("local_engines", json!({}))?).map_err(|e| e.to_string()))
+            .await.map_err(|e| e.to_string())?
+    }
+    pub async fn diagnose_local_engine(id: String) -> Result<(), String> {
+        call("diagnose_local_engine", json!({"id": id})).await
+    }
+    pub async fn save_local_engine(id: String, name: String, command: String, args: Vec<String>, model: String) -> Result<String, String> {
+        blocking(move || serde_json::from_value(request("save_local_engine", json!({
+            "id": id, "name": name, "command": command, "args": args, "model": model
+        }))?).map_err(|e| e.to_string())).await.map_err(|e| e.to_string())?
+    }
+    pub async fn local_usage() -> Result<Vec<UsageRow>, String> {
+        blocking(|| serde_json::from_value(request("local_usage", json!({}))?).map_err(|e| e.to_string()))
+            .await.map_err(|e| e.to_string())?
     }
     /// List local engines available for the selected assistant.
     pub async fn discover_agents(agent_id: String) -> Result<Vec<String>, String> {

@@ -41,6 +41,8 @@ pub struct Member {
     pub activity: String,
     pub error: String,
     pub messages: Vec<Message>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub usage: BTreeMap<String, crate::local_settings::TurnUsage>,
     pub memories: Vec<Memory>,
     #[serde(default)]
     pub memory_records: Vec<Value>,
@@ -63,6 +65,7 @@ impl Member {
             activity: String::new(),
             error: String::new(),
             messages: vec![],
+            usage: Default::default(),
             memories: vec![],
             memory_records: vec![],
             routines: vec![],
@@ -149,6 +152,8 @@ impl Member {
 pub struct Workspace {
     pub sequence: u32,
     pub main: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_engines: Vec<crate::local_settings::AcpProfile>,
     pub members: BTreeMap<String, Member>,
     pub tasks: Vec<Task>,
     #[serde(default)]
@@ -164,6 +169,7 @@ impl Workspace {
             ..Default::default()
         });
         Self {
+            local_engines: vec![],
             sequence: 0,
             main: main.id.clone(),
             members: BTreeMap::from([(main.id.clone(), main)]),

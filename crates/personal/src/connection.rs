@@ -6,7 +6,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn run(action: &str, settings: &Settings) -> Result<Value, String> {
+fn run(action: &str, settings: &Settings, input: &Value) -> Result<Value, String> {
     let adapter = std::env::var_os("PERSONAL_EXTERNAL")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -32,7 +32,7 @@ fn run(action: &str, settings: &Settings) -> Result<Value, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("无法启动本地连接检查：{e}"))?;
-    let input = serde_json::to_vec(settings).map_err(|e| e.to_string())?;
+    let input = serde_json::to_vec(input).map_err(|e| e.to_string())?;
     let written = child.stdin.take().unwrap().write_all(&input);
     let output = child.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {
@@ -43,9 +43,14 @@ fn run(action: &str, settings: &Settings) -> Result<Value, String> {
 }
 
 pub fn discover(settings: &Settings) -> Result<Vec<String>, String> {
-    serde_json::from_value(run("discover", settings)?).map_err(|e| e.to_string())
+    serde_json::from_value(run("discover", settings, &serde_json::json!(settings))?).map_err(|e| e.to_string())
 }
 
 pub fn probe(settings: &Settings) -> Result<(), String> {
-    run("probe", settings).map(|_| ())
+    run("probe", settings, &serde_json::json!(settings)).map(|_| ())
+}
+
+pub fn inventory(settings: &Settings, profiles: &[crate::local_settings::AcpProfile]) -> Result<Vec<personal::LocalEngine>, String> {
+    let input = serde_json::json!({"settings": settings, "profiles": profiles});
+    serde_json::from_value(run("inventory", settings, &input)?).map_err(|e| e.to_string())
 }

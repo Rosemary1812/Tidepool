@@ -2,6 +2,7 @@ mod connection;
 mod documents;
 mod genui;
 mod model;
+mod local_settings;
 mod presentation;
 mod routines;
 mod runtime;
@@ -272,6 +273,10 @@ impl App {
                 self.wake(&aid);
                 Ok(json!(true))
             }
+            "local_engines" => self.local_engines(),
+            "save_local_engine" => self.save_local_engine(args),
+            "diagnose_local_engine" => self.diagnose_local_engine(&required(args, "id")?),
+            "local_usage" => Ok(json!(self.db.lock().unwrap().state.local_usage())),
             "discover_agents" => {
                 let settings = snapshot()?.settings;
                 Ok(json!(connection::discover(&settings)?))
@@ -811,7 +816,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .and_then(|_| app.api(&method, args, Some(&aid)));
                 respond(req, result);
             });
-        } else if method == "connect_agent" && engine.is_none() {
+        } else if matches!(method.as_str(), "connect_agent" | "diagnose_local_engine" | "local_engines") && engine.is_none() {
             // A CLI handshake can take seconds. Keep snapshots and active engines responsive.
             let app = app.clone();
             std::thread::spawn(move || respond(req, app.api(&method, &request["args"], None)));
