@@ -734,6 +734,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(rusqlite::Error::QueryReturnedNoRows) => Workspace::new(&root),
         Err(e) => return Err(e.into()),
     };
+    presentation::restore_legacy_attachments(&root, &mut state);
     state.recover();
     let server = Server::http("127.0.0.1:0").map_err(|e| e.to_string())?;
     let endpoint = Endpoint {
