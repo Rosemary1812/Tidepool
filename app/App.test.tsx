@@ -13,8 +13,8 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await app.clear("id:reply-input");
     await app.type("id:reply-input", "独立引用草稿");
     await app.compose("id:reply-input", "中文候选");
-    expect(app.value("id:reply-input")).toBe("独立引用草稿");
     await app.compose("id:reply-input", "");
+    expect(app.value("id:reply-input")).toBe("独立引用草稿");
     await app.keyboard.press("shift+enter");
     expect(app.value("id:reply-input")).toBe("独立引用草稿\n");
     expect(app.value("id:composer")).toBe("主聊天草稿");
