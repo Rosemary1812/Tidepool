@@ -134,7 +134,7 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
     if (kernel === "pi") patch({ model: value, provider: m?.provider ?? "", thinkingEffort: "" });
     else if (kernel === "codex") patch({ codexModel: value, thinkingEffort: "" });
     else patch({ acpModel: value, thinkingEffort: "" });
-    if (kernel === "pi" && m) void probe();
+    if (kernel === "pi") void probe();
   }
   function manage() { manageKernel.set(draft().kernel); management.set(true); error.set(""); }
   function leaveManagement(use: string) {
@@ -161,7 +161,7 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
   function engineRow(k: () => string, manager: boolean) {
     const selected = () => (manager ? manageKernel() : draft().kernel) === k();
     const detail = () => manager ? detected().includes(k()) ? "已检测" : "" : k() === original.kernel ? "当前" : selected() ? "已选" : "";
-    return <Button testID={`${manager ? "manage-choice" : "engine-choice"}-${k()}`} accessibilityLabel={name(k())}
+    return <Button testID={`${manager ? "manage-choice" : "engine-choice"}-${k()}`} accessibilityLabel={name(k())} selected={selected()}
       disabled={saving()} onPress={() => { if (manager) { manageKernel.set(k()); error.set(""); } else chooseKernel(k()); }}
       hoverStyle={{ backgroundColor: color.field }} focusVisibleStyle={{ borderColor: color.link, borderWidth: 2 }}
       style={{ ...row, height: 38, paddingHorizontal: 12, borderRadius: 8, backgroundColor: selected() ? color.selected : color.card }}>
@@ -204,7 +204,7 @@ export function AgentEngineEditor(p: { agentId: string; value: Settings; mascot:
       </Scroll>
     </View>}>
       <View style={{ flex: 1, flexDirection: "row", gap: pad() }}>
-        <Scroll style={{ width: leftWidth(), borderRightWidth: 1, borderColor: color.line }} contentStyle={{ paddingRight: 12, gap: 4 }}>
+        <Scroll testID="engine-supported" style={{ width: leftWidth(), borderRightWidth: 1, borderColor: color.line }} contentStyle={{ paddingRight: 12, gap: 4 }}>
           <Each of={[...new Set([...choices(), ...Object.keys(kernelLabels)])]}>{k => engineRow(k, true)}</Each>
         </Scroll>
         <Scroll style={{ flex: 1, minWidth: 0 }} contentStyle={{ gap: 9 }}>

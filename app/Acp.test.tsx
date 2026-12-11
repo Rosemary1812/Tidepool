@@ -2,11 +2,12 @@ import { expect, open, test } from "nsh/test";
 
 // tests/acp.py --ui prepares the local fixture executable and arguments.
 test("select a custom ACP engine, chat, then deny and allow one tool call", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1000, height: 780 });
+  const app = await open("./App.tsx", { platform: "macos", width: 580, height: 700 });
   await app.waitFor("id:agent-小满");
   await app.press("id:avatar");
   await app.press("id:engine-settings");
   await app.press("id:engine-manage");
+  await app.scroll("id:engine-supported", 1200);
   await app.press("id:manage-choice-custom");
   await app.type("ACP 名称", "协议测试");
   const args = app.value("启动参数（JSON 数组）") ?? "[]";
@@ -23,6 +24,7 @@ test("select a custom ACP engine, chat, then deny and allow one tool call", asyn
   await app.press("id:engine-settings");
   await app.waitFor("当前使用 Codex · 默认模型");
   await app.press("id:engine-manage");
+  await app.scroll("id:engine-supported", 1200);
   await app.press("id:manage-choice-custom");
   await app.type("ACP 名称", "协议测试");
   await app.press("id:engine-use");
