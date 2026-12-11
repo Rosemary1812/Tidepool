@@ -43,7 +43,7 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await app.press("Pi");
     expect(app.shows("Pi 程序路径")).toBe(true);
     await app.keyboard.press("escape");
-    await app.waitUntil(() => !app.shows("id:settings-panel"));
+    await app.waitUntil(() => !app.shows("id:engine-dialog"));
     expect(app.value("id:composer")).toBe("主聊天草稿");
   });
 }

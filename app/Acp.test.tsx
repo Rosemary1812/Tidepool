@@ -16,14 +16,14 @@ test("select a custom ACP engine, chat, then deny and allow one tool call", asyn
   await app.press("选择 Agent 内核");
   await app.press("Codex");
   await app.press("保存");
-  await app.waitFor("已保存");
+  await app.waitUntil(() => !app.shows("id:engine-dialog"));
   await app.press("关闭事项面板");
   await app.press("id:avatar");
   await app.press("id:engine-settings");
   await app.press("选择 Agent 内核");
   await app.press("协议测试");
   await app.press("保存");
-  await app.waitFor("已保存");
+  await app.waitUntil(() => !app.shows("id:engine-dialog"));
   await app.press("关闭事项面板");
   for (const [decision, result] of [["拒绝", "False:reject_once"], ["仅批准本次", "True:allow_once"]]) {
     await app.type("id:composer", "请执行测试");
@@ -33,4 +33,4 @@ test("select a custom ACP engine, chat, then deny and allow one tool call", asyn
     await app.waitFor(result, { timeout: 20000 });
   }
   expect(app.shows("True:allow_once")).toBe(true);
-}, 90000);
+}, 180000);

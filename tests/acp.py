@@ -160,7 +160,8 @@ def test():
                 rpc('settings', **{**cfg, 'kernel':'codex', 'acp_name':''})
                 cli = os.environ.get('NSH_BIN', '/Users/lulingxi/Coding/ContactSheet/toolchain/nsh/target/debug/nsh')
                 subprocess.run([cli, 'test', 'app/Acp.test.tsx', *sys.argv[2:]], cwd=ROOT, env=env, check=True)
-                assert rpc('snapshot')['settings']['acp_name'] == '协议测试'
+                saved = rpc('snapshot')['settings']
+                assert (saved['kernel'], saved['acp_name']) == ('custom', '协议测试')
                 return
             for index, decision in enumerate(['decline','accept']):
                 rpc('chat', id=str(index), text='permission check' if index == 0 else 'memory conflict check')
