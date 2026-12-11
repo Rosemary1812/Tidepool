@@ -17,7 +17,7 @@ impl Personal {
             let executable = std::env::current_exe().map_err(|e| e.to_string())?;
             let bin = executable.parent().ok_or("找不到客户端目录")?;
             let daemon = bin.join("personal-daemon");
-            if request("snapshot", json!({})).is_ok_and(|state| state["permission_mode"].is_string()) {
+            if request("snapshot", json!({})).is_ok_and(|state| personal::compatible_daemon(&state)) {
                 return Ok(());
             }
             if let Some(dev_daemon) = std::env::var_os("PERSONAL_DAEMON") {

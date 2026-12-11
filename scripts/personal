@@ -20,6 +20,7 @@ case "$action" in
   rpc) exec target/debug/personal-daemon rpc "$@" ;;
   check) "$cli" check app/App.tsx ;;
   test) cargo test -p personal ;;
+  document-test) cargo build -p personal; exec python3 tests/agent_documents.py ;;
   acp-test) cargo build -p personal; exec python3 tests/acp.py "$@" ;;
   recovery-test) cargo build -p personal; exec python3 tests/recovery.py -v ;;
   recovery-ui-test) cargo build -p personal; exec python3 tests/recovery-ui.py ;;
@@ -29,5 +30,5 @@ case "$action" in
     cargo build -p personal
     export PERSONAL_DAEMON="$root/target/debug/personal-daemon"
     exec "$cli" run app/App.tsx --target macos "$@" ;;
-  *) echo 'Usage: scripts/personal {run|backend|rpc|check|test|ui-test|avatar-test|acp-test|recovery-test|recovery-ui-test}' >&2; exit 2 ;;
+  *) echo 'Usage: scripts/personal {run|backend|rpc|check|test|ui-test|avatar-test|document-test|acp-test|recovery-test|recovery-ui-test}' >&2; exit 2 ;;
 esac

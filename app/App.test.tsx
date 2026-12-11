@@ -4,6 +4,7 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
   test(`${appearance}: quote drafts, dismissal, profile and settings`, async () => {
     const app = await open("./App.tsx", { platform: "macos", width: appearance === "light" ? 1000 : 480, height: 780, colorScheme: appearance, reducedMotion: true });
     await app.waitFor("id:reply-assistant-17");
+    expect(app.shows("id:reply-user-17")).toBe(false);
     await app.clear("id:composer");
     await app.type("id:composer", "主聊天草稿");
     await app.waitFor("先看第二项。");
@@ -36,15 +37,13 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await app.press("id:avatar");
     await app.waitFor("id:settings-panel");
     expect(app.shows("Pi 程序路径")).toBe(false);
-    await app.press("模型与连接设置 ›");
+    expect(app.shows("工作目录")).toBe(false);
+    await app.press("id:engine-settings");
+    await app.press("选择 Agent 内核");
     await app.press("Pi");
     expect(app.shows("Pi 程序路径")).toBe(true);
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:settings-panel"));
-    await app.press("id:avatar");
-    await app.press("记住的事");
-    await app.keyboard.press("escape");
-    await app.waitUntil(() => !app.shows("id:memory-panel"));
     expect(app.value("id:composer")).toBe("主聊天草稿");
   });
 }

@@ -48,7 +48,8 @@ try:
     state=wait(lambda s:s['tasks'][0]['revision']==2 and s['tasks'][0]['status']=='completed' and s['main_status']=='idle',180)
     assert state['tasks'][0]['session']==old_session
     print('PASS Codex native session resume',flush=True)
-    rpc('memory_save',{'text':'测试偏好：简洁中文','source':'Acceptance fixture'})
+    memory = rpc('memory_read')
+    rpc('memory_update', {'revision': memory['revision'], 'content': memory['content']+'\n- 测试偏好：简洁中文\n'})
     reply_id=chat('只回复 QUOTE_OK。',greeting)
     state=wait(lambda s:any(m['role']=='assistant' and 'QUOTE_OK' in m['text'] for m in s['messages']) and s['main_status']=='idle')
     assert next(m for m in state['messages'] if m['id']==reply_id)['reply_to']==greeting

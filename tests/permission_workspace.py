@@ -55,6 +55,27 @@ def run():
 
             begin('ask')
             assert 'error' in engine('set_permission', mode='full')
+            document = engine('memory_read')['result']
+            memory_file = home / 'agents' / rpc('snapshot')['main_agent_id'] / 'MEMORY.md'
+            original = memory_file.read_bytes()
+            proposed = document['content'] + '\n- approved fact'
+            def request_write():
+                return pool.submit(engine, 'memory_update', revision=document['revision'], content=proposed)
+            for decision in ('decline', 'accept'):
+                write = request_write()
+                approval = until(pending, 'memory approval', 4)
+                assert approval['method'] == 'workspace/memory_update'
+                assert memory_file.read_bytes() == original
+                rpc('approval', id=approval['id'], decision=decision)
+                reply = write.result()
+                if decision == 'decline':
+                    assert 'error' in reply
+                    assert memory_file.read_bytes() == original
+                    assert engine('memory_read')['result'] == document
+                else:
+                    assert 'result' in reply
+                    assert memory_file.read_text() == proposed
+                    assert engine('memory_read')['result']['revision'] != document['revision']
             for decision, name in [('decline', 'Denied'), ('accept', 'Accepted')]:
                 call = pool.submit(engine, 'agent_create', name=name, duty='fixture')
                 approval = until(pending, 'workspace approval', 4)
@@ -88,6 +109,7 @@ def run():
             rpc('main_stop', agentId=worker)
             rpc('set_permission', mode='full')
         with running(home) as rpc:
+            assert rpc('memory_read')['content'] == proposed
             assert rpc('snapshot')['permission_mode'] == 'full'
             assert rpc('snapshot', agentId=worker)['permission_mode'] == 'full'
     print('PASS workspace approval, denial, cancellation, Pi fallback, delegated ceiling, full access and restart')
