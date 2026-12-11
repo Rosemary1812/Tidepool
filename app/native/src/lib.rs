@@ -108,6 +108,10 @@ impl Personal {
     pub async fn set_permission(agent_id: String, mode: String) -> Result<(), String> {
         call("set_permission", json!({"agentId":agent_id, "mode":mode})).await
     }
+    /// Pause or resume one of the selected assistant's recurring tasks.
+    pub async fn set_routine_enabled(agent_id: String, id: String, enabled: bool) -> Result<(), String> {
+        call("routine_set_enabled", json!({"agentId":agent_id, "id":id, "enabled":enabled})).await
+    }
     /// Persist settings and reconnect the idle coordinator.
     pub async fn save_settings(agent_id: String, settings: Settings) -> Result<(), String> {
         let mut args = json!(settings);
