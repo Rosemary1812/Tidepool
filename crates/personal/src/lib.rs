@@ -101,8 +101,20 @@ pub struct Settings {
     pub acp_model: String,
     pub pi_path: String,
     pub codex_path: String,
+    #[serde(default)]
+    pub codex_model: String,
+    #[serde(default)]
+    pub thinking_effort: String,
     pub provider: String,
     pub model: String,
+}
+#[derive(Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsObject))]
+pub struct EngineModel {
+    pub id: String,
+    pub provider: String,
+    pub label: String,
+    pub efforts: Vec<String>,
 }
 impl Settings {
     pub fn validate_acp(&self) -> Result<(), String> {
@@ -211,7 +223,7 @@ pub fn call(
     )
     .map_err(|e| e.to_string())?;
     socket
-        .set_read_timeout(Some(Duration::from_secs(if matches!(method, "connect_agent" | "diagnose_local_engine") { 30 } else { 10 })))
+        .set_read_timeout(Some(Duration::from_secs(if matches!(method, "diagnose_local_engine" | "connect_agent" | "engine_models" | "switch_engine") { 30 } else { 10 })))
         .map_err(|e| e.to_string())?;
     let body = serde_json::to_string(&serde_json::json!({"method":method,"args":args}))
         .map_err(|e| e.to_string())?;

@@ -15,10 +15,18 @@ impl Permission {
     }
 }
 #[derive(Clone, Serialize, Deserialize)]
+pub struct EngineBinding {
+    pub settings: Settings,
+    pub session: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Input {
     pub id: String,
     pub text: String,
     pub assignment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineBinding>,
     #[serde(default)]
     pub permission_cap: Option<Permission>,
     pub status: String,
@@ -49,6 +57,8 @@ pub struct Member {
     #[serde(default)]
     pub routines: Vec<routines::ScheduledRoutine>,
     pub queue: Vec<Input>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    task_engines: BTreeMap<String, EngineBinding>,
     pub approvals: Vec<Approval>,
 }
 
@@ -70,7 +80,33 @@ impl Member {
             memory_records: vec![],
             routines: vec![],
             queue: vec![],
+            task_engines: BTreeMap::new(),
             approvals: vec![],
+        }
+    }
+    pub fn start_session(&mut self, outstanding: Vec<Value>) {
+        self.session = id();
+        let context = self.messages.iter().rev().take(24).collect::<Vec<_>>();
+        let context = context
+            .into_iter()
+            .rev()
+            .map(|m| format!("{}: {}", m.role, m.text))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !context.is_empty() || !outstanding.is_empty() {
+            let handoff = Input {
+                id: id(),
+                text: format!(
+                    "内核交接历史（供参考，不重做任何既往动作）：\n{context}\n未完成事项：{}" ,json!(outstanding)
+                ),
+                assignment: None,
+                engine: None,
+                permission_cap: None,
+                status: "handoff".into(),
+                revision: 0,
+            };
+            self.queue.retain(|q| q.status != "handoff");
+            self.queue.insert(0, handoff);
         }
     }
     pub fn setup(&self) -> &'static str {
@@ -88,8 +124,16 @@ impl Member {
         }
         Ok(())
     }
-    pub fn writes_project(&self) -> bool {
-        !matches!(self.settings.kernel.as_str(), "" | "pi")
+    pub fn engine_for<'a>(&'a self, q: Option<&'a Input>) -> (&'a Settings, &'a str) {
+        let bound = q.and_then(|q| q.engine.as_ref().or_else(||
+            q.assignment.as_ref().and_then(|id| self.task_engines.get(id))));
+        bound.map_or((&self.settings, self.session.as_str()), |b| (&b.settings, b.session.as_str()))
+    }
+    pub fn running_engine(&self) -> (&Settings, &str) {
+        self.engine_for(self.queue.iter().find(|q| q.status == "sending"))
+    }
+    pub fn task_session(&self, task_id: &str) -> &str {
+        self.task_engines.get(task_id).map_or(&self.session, |b| &b.session)
     }
     fn link(&mut self, text: String, agent: &str, task: &str) {
         self.messages.push(Message {
@@ -142,6 +186,7 @@ impl Member {
             text: body,
             status: "queued".into(),
             assignment,
+            engine: None,
             permission_cap: None,
             revision: 0,
         });
@@ -179,10 +224,11 @@ impl Workspace {
     }
     pub fn writer_blocked(&self, aid: &str) -> Option<String> {
         let a = &self.members[aid];
-        if !a.writes_project() {
+        let (next, _) = a.engine_for(a.queue.iter().find(|q| q.status == "queued"));
+        if matches!(next.kernel.as_str(), "" | "pi") {
             return None;
         }
-        let dir = fs::canonicalize(&a.settings.workspace).ok()?;
+        let dir = fs::canonicalize(&next.workspace).ok()?;
         if let Some(held) = self.uncertain_dirs.get(&dir) {
             return Some(format!("项目有待核查执行（{}），确认后才能继续", held));
         }
@@ -190,11 +236,44 @@ impl Workspace {
             .values()
             .find(|other| {
                 other.id != aid
-                    && other.writes_project()
+                    && !matches!(other.running_engine().0.kernel.as_str(), "" | "pi")
                     && other.queue.iter().any(|q| q.status == "sending")
-                    && fs::canonicalize(&other.settings.workspace).ok().as_ref() == Some(&dir)
+                    && fs::canonicalize(&other.running_engine().0.workspace).ok().as_ref() == Some(&dir)
             })
             .map(|other| format!("等待 {} 释放项目目录", other.settings.name))
+    }
+    pub fn outstanding(&self, aid: &str) -> Vec<Value> {
+        self.tasks.iter().filter(|t| (t.requester_id == aid || t.assignee_id == aid)
+            && !matches!(t.status.as_str(), "completed" | "cancelled" | "failed"))
+            .map(|t| json!({"id":t.id, "title":t.title, "goal":t.goal, "status":t.status,
+                "revision":t.revision, "requester":t.requester_id, "assignee":t.assignee_id})).collect()
+    }
+    pub fn switch_engine(&mut self, aid: &str, expected: &Settings, settings: Settings) -> Result<(), String> {
+        let outstanding = self.outstanding(aid);
+        let a = self.members.get_mut(aid).ok_or("Agent 不存在")?;
+        if &a.settings != expected {
+            return Err("此助手的设置已更改，请重新选择引擎".into());
+        }
+        if a.settings == settings {
+            return Ok(());
+        }
+        let previous = EngineBinding { settings: a.settings.clone(), session: a.session.clone() };
+        // Freeze legacy and queued work before changing the defaults for new turns.
+        for task in self.tasks.iter().filter(|t| t.assignee_id == aid) {
+            a.task_engines.entry(task.id.clone()).or_insert_with(|| previous.clone());
+        }
+        for q in &mut a.queue {
+            if q.assignment.is_none() && matches!(q.status.as_str(), "queued" | "sending") {
+                q.engine.get_or_insert_with(|| previous.clone());
+            }
+        }
+        a.settings = settings;
+        a.start_session(outstanding);
+        if !a.queue.iter().any(|q| q.status == "sending") {
+            a.effective_permission = None;
+            a.permission_detail.clear();
+        }
+        Ok(())
     }
     pub fn member(&self, id: &str) -> Result<&Member, String> {
         self.members.get(id).ok_or_else(|| "Agent 不存在".into())
@@ -246,6 +325,7 @@ impl Workspace {
         }
         if settings.kernel != self.member(caller)?.settings.kernel {
             settings.acp_model.clear();
+            settings.thinking_effort.clear();
         }
         settings.validate_acp()?;
         let member = Member::new(settings);
@@ -461,8 +541,9 @@ impl Workspace {
     }
     pub fn finish(&mut self, aid: &str, q: &Input, reply: &str, status: &str, reason: &str) {
         let a = self.members.get_mut(aid).unwrap();
-        if status == "unknown" && a.writes_project() {
-            if let Ok(dir) = fs::canonicalize(&a.settings.workspace) {
+        let (executed, _) = a.running_engine();
+        if status == "unknown" && !matches!(executed.kernel.as_str(), "" | "pi") {
+            if let Ok(dir) = fs::canonicalize(&executed.workspace) {
                 self.uncertain_dirs.insert(dir, q.id.clone());
             }
         }
@@ -664,6 +745,32 @@ mod tests {
             "id",
         )
     }
+    #[test]
+    fn existing_task_keeps_its_engine_and_session_for_revisions_after_restart() {
+        let mut w = configured_workspace();
+        let owner = w.main.clone();
+        let worker = create(&mut w, &owner, "阿青", "codex");
+        let task = assign(&mut w, &owner, &worker);
+        let before = serde_json::to_value(&w.tasks).unwrap();
+        let a = &w.members[&worker];
+        let old = a.settings.clone();
+        let session = a.session.clone();
+        let next = Settings { kernel: "pi".into(), ..old.clone() };
+        w.switch_engine(&worker, &old, next).unwrap();
+        assert_eq!(serde_json::to_value(&w.tasks).unwrap(), before);
+        let mut w: Workspace = serde_json::from_slice(&serde_json::to_vec(&w).unwrap()).unwrap();
+        let binding = |w: &Workspace| {
+            let a = &w.members[&worker];
+            let q = a.queue.iter().find(|q| q.assignment.as_deref() == Some(&task)).unwrap();
+            let (settings, bound) = a.engine_for(Some(q));
+            (settings.kernel.clone(), bound.to_owned())
+        };
+        assert_eq!(binding(&w), ("codex".into(), session.clone()));
+        w.chat(&worker, id(), "更新要求".into(), String::new(), task.clone()).unwrap();
+        assert_eq!(binding(&w), ("codex".into(), session));
+        assert_eq!(w.members[&worker].settings.kernel, "pi");
+    }
+
     fn begin(w: &mut Workspace, aid: &str) -> Input {
         let q = w
             .members

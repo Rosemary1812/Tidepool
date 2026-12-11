@@ -207,6 +207,8 @@ class Adapter:
                 options = {'cwd': os.getcwd(), 'approvalPolicy': policy,
                            'approvalsReviewer': reviewer, 'sandbox': sandbox,
                            'developerInstructions': system}
+                if os.environ.get('PERSONAL_CODEX_MODEL'):
+                    options['model'] = os.environ['PERSONAL_CODEX_MODEL']
                 saved = json.loads(self.state.read_text()) if self.state.exists() else {}
                 if saved.get('tool_schema') == self.tool_schema:
                     options['threadId'] = saved['session']
@@ -227,9 +229,10 @@ class Adapter:
                 thread = result['thread']['id']
                 self.save(thread, reported_total=reported_total)
                 turn_requested = True
-                self.send(id='turn', method='turn/start', params={
-                    'threadId': thread, 'input': [{'type': 'text', 'text': message}],
-                    'effort': 'low'})
+                turn = {'threadId': thread, 'input': [{'type': 'text', 'text': message}]}
+                if os.environ.get('PERSONAL_THINKING_EFFORT'):
+                    turn['effort'] = os.environ['PERSONAL_THINKING_EFFORT']
+                self.send(id='turn', method='turn/start', params=turn)
             elif method is None and rid == 'turn':
                 turn_id = rpc['result']['turn']['id']
                 if self.cancelled:

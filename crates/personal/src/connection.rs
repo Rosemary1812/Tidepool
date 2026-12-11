@@ -16,7 +16,7 @@ fn run(action: &str, settings: &Settings, input: &Value) -> Result<Value, String
     command
         .arg(adapter.with_file_name("connection.py"))
         .arg(action);
-    if action == "probe" {
+    if action != "discover" {
         command.current_dir(&settings.workspace);
         let profile = personal::data_dir().join("pi-profile");
         if settings.kernel == "pi"
@@ -53,4 +53,8 @@ pub fn probe(settings: &Settings) -> Result<(), String> {
 pub fn inventory(settings: &Settings, profiles: &[crate::local_settings::AcpProfile]) -> Result<Vec<personal::LocalEngine>, String> {
     let input = serde_json::json!({"settings": settings, "profiles": profiles});
     serde_json::from_value(run("inventory", settings, &input)?).map_err(|e| e.to_string())
+}
+
+pub fn models(settings: &Settings) -> Result<Vec<personal::EngineModel>, String> {
+    serde_json::from_value(run("models", settings)?).map_err(|e| e.to_string())
 }

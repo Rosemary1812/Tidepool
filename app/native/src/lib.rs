@@ -1,5 +1,5 @@
 use nsh_core::prelude::*;
-use personal::{LocalEngine, Settings, Snapshot, UsageRow, request};
+use personal::{EngineModel, LocalEngine, Settings, Snapshot, UsageRow, request};
 use serde_json::{Value, json};
 async fn call(method: &'static str, args: Value) -> Result<(), String> {
     blocking(move || request(method, args).map(|_| ()))
@@ -83,6 +83,20 @@ impl Personal {
                 .map_err(|e| e.to_string())
         }).await.map_err(|e| e.to_string())?
     }
+    /// Read the models and reasoning levels reported by the selected engine.
+    pub async fn engine_models(agent_id: String, settings: Settings) -> Result<Vec<EngineModel>, String> {
+        blocking(move || {
+            let mut args = json!(settings);
+            args["agentId"] = json!(agent_id);
+            serde_json::from_value(request("engine_models", args)?).map_err(|e| e.to_string())
+        }).await.map_err(|e| e.to_string())?
+    }
+    /// Verify and apply a new engine to this assistant.
+    pub async fn switch_engine(agent_id: String, settings: Settings) -> Result<(), String> {
+        let mut args = json!(settings);
+        args["agentId"] = json!(agent_id);
+        call("switch_engine", args).await
+    }
     /// Verify the selected local engine before naming or migrating the assistant.
     pub async fn connect_agent(agent_id: String, settings: Settings) -> Result<String, String> {
         blocking(move || {
@@ -127,6 +141,10 @@ impl Personal {
     /// Pause or resume one of the selected assistant's recurring tasks.
     pub async fn set_routine_enabled(agent_id: String, id: String, enabled: bool) -> Result<(), String> {
         call("routine_set_enabled", json!({"agentId":agent_id, "id":id, "enabled":enabled})).await
+    }
+    /// Rename an assistant without changing its engine settings.
+    pub async fn rename_agent(agent_id: String, name: String) -> Result<(), String> {
+        call("rename_agent", json!({"agentId":agent_id, "name":name})).await
     }
     /// Persist settings and reconnect the idle coordinator.
     pub async fn save_settings(agent_id: String, settings: Settings) -> Result<(), String> {
