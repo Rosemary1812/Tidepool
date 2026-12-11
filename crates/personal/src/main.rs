@@ -3,6 +3,7 @@ mod documents;
 mod genui;
 mod model;
 mod presentation;
+mod routines;
 mod runtime;
 use fs2::FileExt;
 use model::{Input, Member, Workspace};
@@ -156,6 +157,9 @@ impl App {
             && !matches!(
                 method,
                 "context"
+                    | "routine_list"
+                    | "routine_create"
+                    | "routine_set_enabled"
                     | "agent_list"
                     | "agent_create"
                     | "task_start"
@@ -214,6 +218,22 @@ impl App {
                     json!({"agent_documents":{"profile": documents.profile, "memory": documents.memory, "memory_revision":documents.memory_revision},"agent_id":aid,"name":s.settings.name,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
                 )
             }
+            "routine_list" => Ok(json!(snapshot()?.routines)),
+            "routine_create" | "routine_set_enabled" => self.edit(|w| {
+                let member = w.member_mut(&aid)?;
+                member.require_connection()?;
+                let ceiling = if engine.is_some() {
+                    member.effective_permission.unwrap_or_default().min(member.permission)
+                } else {
+                    member.permission
+                };
+                let now = jiff::Timestamp::now();
+                if method == "routine_create" {
+                    member.create_routine(args, ceiling, now)
+                } else {
+                    member.set_routine_enabled(args, ceiling, now)
+                }
+            }),
             "agent_list" => Ok(json!(snapshot()?.agents)),
             "agent_create" => self.edit(|w| w.create(&aid, args)),
             "chat" => {
@@ -756,6 +776,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ep.write_all(&serde_json::to_vec(&endpoint)?)?;
     fs::rename(tmp, root.join("endpoint.json"))?;
     app.wake_pending();
+    routines::start(app.clone());
     for mut req in server.incoming_requests() {
         let auth = req
             .headers()
@@ -778,7 +799,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let method = text(&request, "method");
         if let Some(aid) = &engine
-            && matches!(method.as_str(), "agent_create" | "task_start" | "task_continue" | "task_stop" | "task_review" | "memory_update")
+            && matches!(method.as_str(), "agent_create" | "task_start" | "task_continue" | "task_stop" | "task_review" | "memory_update" | "routine_create" | "routine_set_enabled")
             && app.db.lock().unwrap().state.member(aid).ok().and_then(|a| a.effective_permission) != Some(model::Permission::Full)
         {
             let token = auth;

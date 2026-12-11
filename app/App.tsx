@@ -6,6 +6,7 @@ import { AttachmentPreview, Media } from "./Media";
 import avatar from "./assets/avatar.svg";
 import { mascotForAgent, type Mascot } from "./sea-mascots";
 import { GenUI } from "./GenUI";
+import { RoutinesSection } from "./RoutinesSection";
 import { Avatar } from "./Avatar";
 import { avatarState, type AvatarState } from "./avatar-state";
 
@@ -577,6 +578,7 @@ function App() {
         </View>
         <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 18 }}>
           <If when={selected()} else={<View style={{ gap: 20 }}>
+            <RoutinesSection snapshot={state} refresh={refresh} />
             <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>最近活动</Text><If when={!tasks().length}><Text style={{ fontSize: 14, color: c.muted, paddingVertical: 8 }}>暂时没有新的待办</Text></If><Each of={tasks().slice(0, showAll() ? undefined : 5)}>{t => <TaskRow task={t} />}</Each><If when={tasks().length > 5}><Action label={showAll() ? "收起" : "查看全部"} onPress={() => showAll.set(!showAll())} /></If></View>
           </View>}><TaskDetail task={task} /></If>
         </Scroll>
