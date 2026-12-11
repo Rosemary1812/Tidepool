@@ -133,7 +133,7 @@
   },
   {
     "name": "task_start",
-    "description": "委派事项给已有 Agent 的 ID，结果自动交回；不等待或轮询",
+    "description": "并行派发独立后台任务。省略 target_id 或指定自己即可在同一 Agent 的新会话执行；指定其他 Agent 则交给该身份。结果自动交回，不等待或轮询。",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -145,10 +145,13 @@
         },
         "goal": {
           "type": "string"
+        },
+        "worktree": {
+          "type": "string",
+          "description": "同一 Agent 的后台任务可指定当前项目目录或同一个 Git 仓库的已有 worktree 绝对路径；默认由后台选择。"
         }
       },
       "required": [
-        "target_id",
         "title",
         "goal"
       ],
@@ -171,7 +174,7 @@
   },
   {
     "name": "task_continue",
-    "description": "向自己原先委派的 Agent 追加要求",
+    "description": "按任务 ID 补充要求，排队或运行中的任务在同一执行上下文接续，已结束的事项可继续。",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -167,6 +167,12 @@ pub struct Agent {
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Snapshot {
+    #[serde(default)]
+    pub running_session_count: u32,
+    #[serde(default)]
+    pub approval_session_count: u32,
+    #[serde(default)]
+    pub queued_session_count: u32,
     pub permission_mode: String,
     pub effective_permission_mode: String,
     pub permission_detail: String,

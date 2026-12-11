@@ -28,7 +28,7 @@ export function agentFiles(state: Pick<LibraryState, "messages" | "selectedAgent
     collect(message, state.selectedAgentId, message.role === "assistant" ? "交付" : "收到");
   }
   for (const delivery of state.receivedFiles ?? []) {
-    collect(delivery, delivery.relatedAgentId, "收到");
+    collect(delivery, delivery.relatedAgentId, delivery.role === "assistant" ? "交付" : "收到");
   }
   entries.sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity) || a.file.path.localeCompare(b.file.path));
   const seen = new Set<string>();

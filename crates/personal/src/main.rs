@@ -1,5 +1,6 @@
 mod connection;
 mod documents;
+mod execution_dir;
 mod genui;
 mod model;
 mod local_settings;
@@ -62,6 +63,7 @@ struct App {
     workspace_approvals: Arc<Mutex<HashMap<String, mpsc::Sender<bool>>>>,
     controls: Arc<Mutex<HashMap<String, mpsc::Sender<runtime::Control>>>>,
     connections: Arc<Mutex<HashMap<String, ConnectionCheck>>>,
+    scheduler: mpsc::SyncSender<()>,
 }
 impl App {
     fn edit<T>(&self, f: impl FnOnce(&mut Workspace) -> Result<T, String>) -> Result<T, String> {
@@ -122,27 +124,6 @@ impl App {
             return Err("用户未授权此操作或回合已结束".into());
         }
         Ok(())
-    }
-    fn wake(&self, aid: &str) {
-        if !self
-            .db
-            .lock()
-            .unwrap()
-            .state
-            .member(aid)
-            .is_ok_and(|m| m.setup() == "ready")
-        {
-            return;
-        }
-        let mut controls = self.controls.lock().unwrap();
-        if controls.contains_key(aid) {
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        controls.insert(aid.into(), tx);
-        let app = self.clone();
-        let aid = aid.to_owned();
-        std::thread::spawn(move || runtime::actor(app, &aid, rx));
     }
     fn api(&self, method: &str, args: &Value, engine: Option<&str>) -> Result<Value, String> {
         let aid = engine
@@ -211,29 +192,30 @@ impl App {
             "attachment_preview" => Ok(self.attachment_data(&text(args, "text"))),
             "context" => {
                 let mut s = snapshot()?;
-                let documents = {
+                let (identity, documents) = {
                     let db = self.db.lock().unwrap();
-                    let member = db.state.member(&aid)?;
+                    let owner = db.state.identity_member(&aid)?;
                     if engine.is_some() {
-                        let (running, _) = member.running_engine();
+                        let (running, _) = db.state.member(&aid)?.running_engine();
                         s.settings.kernel.clone_from(&running.kernel);
                         s.settings.workspace.clone_from(&running.workspace);
                     }
-                    documents::load(&self.root, member)?
+                    (owner.id.clone(), documents::load(&self.root, owner)?)
                 };
                 Ok(
-                    json!({"agent_documents":{"profile": documents.profile, "memory": documents.memory, "memory_revision":documents.memory_revision},"agent_id":aid,"name":s.settings.name,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
+                    json!({"agent_documents":{"profile": documents.profile, "memory": documents.memory, "memory_revision":documents.memory_revision},"agent_id":identity,"name":s.settings.name,"kernel":s.settings.kernel,"workspace":s.settings.workspace,"recent_messages":s.messages.iter().rev().take(24).collect::<Vec<_>>().into_iter().rev().map(|m| json!({"role":m.role,"text":m.text})).collect::<Vec<_>>(),"agents":s.agents}),
                 )
             }
             "routine_list" => Ok(json!(snapshot()?.routines)),
             "routine_create" | "routine_set_enabled" => self.edit(|w| {
-                let member = w.member_mut(&aid)?;
-                member.require_connection()?;
+                let caller = w.member(&aid)?;
+                let owner = caller.identity().to_owned();
                 let ceiling = if engine.is_some() {
-                    member.effective_permission.unwrap_or_default().min(member.permission)
-                } else {
-                    member.permission
-                };
+                    caller.effective_permission.unwrap_or_default().min(caller.permission)
+                } else { caller.permission };
+                let member = w.member_mut(&owner)?;
+                member.require_connection()?;
+                let ceiling = ceiling.min(member.permission);
                 let now = jiff::Timestamp::now();
                 if method == "routine_create" {
                     member.create_routine(args, ceiling, now)
@@ -276,7 +258,7 @@ impl App {
                     }
                     Ok(())
                 })?;
-                self.wake(&aid);
+                self.wake_pending();
                 Ok(json!(true))
             }
             "local_engines" => self.local_engines(),
@@ -290,7 +272,7 @@ impl App {
             "rename_agent" => {
                 let name = required(args, "name")?;
                 self.edit(|w| {
-                    if w.members.values().any(|m| m.id != aid && m.settings.name == name) {
+                    if w.members.values().any(|m| m.owner_id.is_empty() && m.id != aid && m.settings.name == name) {
                         return Err("已有同名 Agent".into());
                     }
                     let member = w.member_mut(&aid)?;
@@ -317,7 +299,7 @@ impl App {
                 }
                 connection::probe(&candidate)?;
                 self.edit(|w| w.switch_engine(&aid, &selected, candidate))?;
-                self.wake(&aid);
+                self.wake_pending();
                 Ok(json!(true))
             }
             "connect_agent" => {
@@ -382,7 +364,7 @@ impl App {
                     }
                     if w.members
                         .values()
-                        .any(|m| m.id != aid && m.settings.name == settings.name)
+                        .any(|m| m.owner_id.is_empty() && m.id != aid && m.settings.name == settings.name)
                     {
                         return Err("已有同名 Agent".into());
                     }
@@ -417,8 +399,8 @@ impl App {
             }
             "task_start" | "task_continue" => {
                 let out = self
-                    .edit(|w| w.assign(&aid, args, method == "task_continue", engine.is_none()))?;
-                self.wake(out["agent_id"].as_str().unwrap());
+                    .edit(|w| w.assign(&aid, args, method == "task_continue", engine.is_none(), &self.root))?;
+                self.wake_pending();
                 Ok(out)
             }
             "task_read" => {
@@ -435,11 +417,10 @@ impl App {
             "task_review" => self.edit(|w| {
                 let tid = required(args, "id")?;
 
-                let t = w
-                    .tasks
-                    .iter_mut()
-                    .find(|t| t.id == tid && t.requester_id == aid)
+                let idx = w.tasks.iter()
+                    .position(|t| t.id == tid && w.can_direct(t, &aid, false))
                     .ok_or("找不到自己派发的事项")?;
+                let t = &mut w.tasks[idx];
                 if t.status != "review" {
                     return Err("事项尚不可审阅".into());
                 }
@@ -463,25 +444,22 @@ impl App {
             "task_stop" => {
                 let tid = required(args, "id")?;
                 let target = self.edit(|w| {
-                    let t = w
-                        .tasks
-                        .iter()
-                        .find(|t| t.id == tid && (t.requester_id == aid || t.assignee_id == aid))
+                    let t = w.tasks.iter()
+                        .find(|t| t.id == tid && w.can_direct(t, &aid, engine.is_none()))
                         .ok_or("找不到相关事项")?;
-                    let target = t.assignee_id.clone();
-                    let q = w
-                        .member(&target)?
-                        .queue
-                        .iter()
-                        .find(|q| q.assignment.as_deref() == Some(&tid))
-                        .cloned()
-                        .ok_or("事项未在执行")?;
-                    if q.status == "queued" {
-                        w.finish(&target, &q, "", "cancelled", "事项已取消");
-                        Ok(None)
-                    } else {
-                        Ok(Some((target, q.id)))
+                    let target = w.executor(t).to_owned();
+                    let inputs: Vec<_> = w.member(&target)?.queue.iter()
+                        .filter(|q| q.assignment.as_deref() == Some(&tid)).cloned().collect();
+                    if inputs.is_empty() { return Err("事项未在执行".into()); }
+                    let mut active = None;
+                    for q in inputs {
+                        if q.status == "queued" {
+                            w.finish(&target, &q, "", "cancelled", "事项已取消");
+                        } else if q.status == "sending" {
+                            active = Some((target.clone(), q.id));
+                        }
                     }
+                    Ok(active)
                 })?;
                 if let Some((target, mid)) = target {
                     self.control(&target, runtime::Control::Stop(mid))?
@@ -516,14 +494,15 @@ impl App {
             "resolve_directory" => {
                 let input = required(args, "input_id")?;
                 self.edit(|w| {
-                    let dir = fs::canonicalize(&w.member(&aid)?.settings.workspace)
-                        .map_err(|e| e.to_string())?;
-                    if w.uncertain_dirs.get(&dir) != Some(&input) {
-                        return Err("核查记录与当前目录不匹配".into());
-                    }
-                    w.uncertain_dirs.remove(&dir);
-                    Ok(json!(true))
-                })
+                    let directory = w.uncertain_dirs.iter().find(|(dir, held)| {
+                        *held == &input && w.members.values().any(|m| (m.id == aid || m.owner_id == aid)
+                            && fs::canonicalize(&m.settings.workspace).ok().as_ref() == Some(*dir))
+                    }).map(|(dir, _)| dir.clone()).ok_or("核查记录与当前目录不匹配")?;
+                    w.uncertain_dirs.remove(&directory);
+                    Ok(())
+                })?;
+                self.wake_pending();
+                Ok(json!(true))
             }
             "main_restart" => {
                 self.edit(|w| {
@@ -535,24 +514,24 @@ impl App {
                     a.error.clear();
                     Ok(())
                 })?;
-                self.wake(&aid);
+                self.wake_pending();
                 Ok(json!(true))
             }
             "memory_read" => {
                 let db = self.db.lock().unwrap();
-                let docs = documents::load(&self.root, db.state.member(&aid)?)?;
+                let docs = documents::load(&self.root, db.state.identity_member(&aid)?)?;
                 Ok(json!({"content":docs.memory,"revision":docs.memory_revision}))
             }
             "memory_update" => {
                 let revision = args["revision"].as_str().ok_or("请先调用 memory_read 获取当前 revision")?;
                 let content = args["content"].as_str().ok_or("缺少新的记忆文档")?;
                 let db = self.db.lock().unwrap();
-                documents::update_memory(&self.root, db.state.member(&aid)?, revision, content)?;
+                documents::update_memory(&self.root, db.state.identity_member(&aid)?, revision, content)?;
                 Ok(json!(true))
             }
             "memory_list" => {
                 let db = self.db.lock().unwrap();
-                Ok(json!(documents::legacy_view(&self.root, db.state.member(&aid)?)?))
+                Ok(json!(documents::legacy_view(&self.root, db.state.identity_member(&aid)?)?))
             }
             "memory_save" | "memory_delete" => Err(
                 "旧版记忆写入接口已停用。请用 memory_read 获取当前文档和 revision，再用 memory_update 保存修改。".into(),
@@ -563,18 +542,19 @@ impl App {
                 if !matches!(decision.as_str(), "accept" | "decline") {
                     return Err("无效选择".into());
                 }
-                let s = snapshot()?;
-                let p = s
-                    .approvals
-                    .iter()
-                    .find(|p| p.id == mid && p.status == "pending")
-                    .ok_or("请求已过期")?;
-                if p.method.starts_with("workspace/") {
+                let (target, approval) = {
+                    let db = self.db.lock().unwrap();
+                    db.state.members.values().filter(|m| m.id == aid || m.owner_id == aid)
+                        .find_map(|m| m.approvals.iter().find(|p| p.id == mid && p.status == "pending")
+                            .map(|p| (m.id.clone(), p.clone())))
+                        .ok_or("请求已过期")?
+                };
+                if approval.method.starts_with("workspace/") {
                     let sender = self.workspace_approvals.lock().unwrap().remove(&mid).ok_or("请求已过期")?;
                     sender.send(decision == "accept").map_err(|_| "请求已过期")?;
-                    return Ok(json!(true));
+                } else {
+                    self.control(&target, runtime::Control::Approval(mid, decision))?;
                 }
-                self.control(&aid, runtime::Control::Approval(p.id.clone(), decision))?;
                 Ok(json!(true))
             }
             "shutdown" => {
@@ -619,19 +599,8 @@ impl App {
             .map_err(|_| "Agent 已断开".into())
     }
     fn wake_pending(&self) {
-        let ids = self
-            .db
-            .lock()
-            .unwrap()
-            .state
-            .members
-            .values()
-            .filter(|a| a.setup() == "ready" && a.queue.iter().any(|q| q.status == "queued"))
-            .map(|a| a.id.clone())
-            .collect::<Vec<_>>();
-        for aid in ids {
-            self.wake(&aid)
-        }
+        // Coalesce notifications. The scheduler scans all eligible queues at each wake.
+        let _ = self.scheduler.try_send(());
     }
 }
 fn review(args: &Value, t: &Task) -> Result<Value, String> {
@@ -784,7 +753,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         address: server.server_addr().to_string(),
         token: id(),
     };
+    let (scheduler, jobs) = mpsc::sync_channel(1);
     let app = App {
+        scheduler,
         db: Arc::new(Mutex::new(Database { conn, state })),
         root: root.clone(),
         address: endpoint.address.clone(),
@@ -799,6 +770,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ep.set_permissions(fs::Permissions::from_mode(0o600))?;
     ep.write_all(&serde_json::to_vec(&endpoint)?)?;
     fs::rename(tmp, root.join("endpoint.json"))?;
+    let runner = app.clone();
+    std::thread::spawn(move || runtime::schedule(runner, jobs));
     app.wake_pending();
     routines::start(app.clone());
     for mut req in server.incoming_requests() {

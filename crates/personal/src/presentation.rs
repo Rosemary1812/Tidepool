@@ -37,10 +37,10 @@ impl Workspace {
         for task in self
             .tasks
             .iter()
-            .filter(|t| t.requester_id == requester && t.assignee_id != requester)
+            .filter(|t| t.requester_id == requester && self.executor(t) != requester)
         {
             tasks_by_worker
-                .entry(&task.assignee_id)
+                .entry(self.executor(task))
                 .or_default()
                 .insert(&task.id);
         }
@@ -69,7 +69,7 @@ impl Workspace {
                         content,
                         related_agent_id: worker.to_owned(),
                         related_task_id: message.related_task_id.clone(),
-                        role: "agent".into(),
+                        role: if member.identity() == requester { "assistant" } else { "agent" }.into(),
                         ..Default::default()
                     });
                 }

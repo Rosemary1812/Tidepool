@@ -179,7 +179,7 @@ pub fn start(app: App) {
             };
             for (aid, rid) in due {
                 match app.edit(|w| w.member_mut(&aid)?.enqueue_routine(&rid, now)) {
-                    Ok(true) => app.wake(&aid),
+                    Ok(true) => app.wake_pending(),
                     Ok(false) => (),
                     Err(error) => eprintln!("例行任务 {rid} 入队失败：{error}"),
                 }
