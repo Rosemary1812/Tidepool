@@ -400,24 +400,7 @@ impl App {
             }),
             "task_stop" => {
                 let tid = required(args, "id")?;
-                let target = self.edit(|w| {
-                    let t = w.tasks.iter()
-                        .find(|t| t.id == tid && w.can_direct(t, &aid, engine.is_none()))
-                        .ok_or("找不到相关事项")?;
-                    let target = w.executor(t).to_owned();
-                    let inputs: Vec<_> = w.member(&target)?.queue.iter()
-                        .filter(|q| q.assignment.as_deref() == Some(&tid)).cloned().collect();
-                    if inputs.is_empty() { return Err("事项未在执行".into()); }
-                    let mut active = None;
-                    for q in inputs {
-                        if q.status == "queued" {
-                            w.finish(&target, &q, "", "cancelled", "事项已取消");
-                        } else if q.status == "sending" {
-                            active = Some((target.clone(), q.id));
-                        }
-                    }
-                    Ok(active)
-                })?;
+                let target = self.edit(|w| w.stop_task(&aid, &tid, engine.is_none()))?;
                 if let Some((target, mid)) = target {
                     self.control(&target, runtime::Control::Stop(mid))?
                 }

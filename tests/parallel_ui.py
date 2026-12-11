@@ -44,6 +44,20 @@ def check(run):
     native("inspect the interrupted task")
     assert len(run.marks("blocked")) == 1
 
+    parent = run.task("parent")
+    native("stop a parent")
+    view = run.rpc("snapshot")
+    child = next(t for t in view["tasks"] if t["parent_id"] == parent)
+    assert child["status"] == "running"
+    run.release("child")
+    run.wait(lambda s: any(t["id"] == child["id"] and t["result"] == "DONE_child" for t in s["tasks"]),
+             "child completed after parent cancellation")
+    run.stop()
+    run.start()
+    restored = run.rpc("snapshot")
+    assert next(t["status"] for t in restored["tasks"] if t["id"] == parent) == "cancelled"
+    assert len(run.marks("parent")) == len(run.marks("child")) == 1
+
 
 if __name__ == "__main__":
     (ROOT / ".local").mkdir(exist_ok=True)

@@ -37,7 +37,7 @@ const permissionChoices = [
 const permissionLabel = (mode: string | undefined) => permissionChoices.find(choice => choice.mode === mode)?.label ?? "待确认";
 const statuses: Record<string, string> = { waiting: "等待协作结果", idle: "随时在这里", connecting: "正在连接", running: "正在处理", starting: "准备执行", approval: "需要你确认", stopping: "正在停止", review: "等待检查", completed: "已完成", failed: "执行失败", error: "连接有问题", cancelled: "已停止", unknown: "需要核查", queued: "等待发送", sent: "已发送", sending: "正在发送", interrupted: "已中断" };
 const status = (value: string) => statuses[value] ?? value;
-const canStopTask = (status: string) => ["queued", "starting", "running", "approval"].includes(status);
+const canStopTask = (status: string) => ["queued", "starting", "running", "approval", "waiting"].includes(status);
 const activeTask = (t: Task) => canStopTask(t.status) || t.status === "stopping";
 
 function Action(p: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; id?: string; icon?: string }) {
@@ -497,7 +497,7 @@ function App() {
   function TaskDetail(p: { task: () => Task | undefined }) {
     const trace = signal(false), submitting = signal(false);
     const currentStatus = () => p.task()?.status ?? "";
-    const takingInput = () => canStopTask(currentStatus()) || currentStatus() === "waiting";
+    const takingInput = () => canStopTask(currentStatus());
     const canContinue = () => takingInput() || ["completed", "review", "failed", "cancelled"].includes(currentStatus());
     async function submitFollowup() {
       const t = p.task(), owner = agentId(), text = followup();

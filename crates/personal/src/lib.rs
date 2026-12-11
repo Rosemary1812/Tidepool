@@ -150,6 +150,19 @@ pub const DAEMON_PROTOCOL: u64 = 3;
 
 pub fn compatible_daemon(snapshot: &serde_json::Value) -> bool {
     snapshot["daemon_protocol"].as_u64().is_some_and(|version| version >= DAEMON_PROTOCOL)
+        && ["running_session_count", "queued_session_count", "approval_session_count"]
+            .iter()
+            .all(|key| snapshot[*key].is_u64())
+}
+
+#[test]
+fn a_daemon_with_the_same_protocol_must_supply_session_counts() {
+    let mut snapshot = serde_json::json!({"daemon_protocol": DAEMON_PROTOCOL});
+    assert!(!compatible_daemon(&snapshot));
+    snapshot["running_session_count"] = 0.into();
+    snapshot["queued_session_count"] = 0.into();
+    snapshot["approval_session_count"] = 0.into();
+    assert!(compatible_daemon(&snapshot));
 }
 
 pub fn data_dir() -> PathBuf {

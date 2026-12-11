@@ -28,6 +28,14 @@ def peer(directory):
     pending = None
     bridge = None
 
+    def dispatch(name):
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "task_start", "arguments": {"title": name, "goal": "JOB-" + name}}}
+        raw = subprocess.check_output([bridge["command"], *bridge["args"]],
+                                      input=json.dumps(call) + "\n", text=True)
+        result = json.loads(raw)["result"]
+        assert not result.get("isError"), result
+
     def finish(prompt_id, reply):
         emit(method="session/update", params={"sessionId": session, "update": {
             "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}}})
@@ -65,12 +73,7 @@ def peer(directory):
             message = params["prompt"][-1]["text"]
             if message == "DISPATCH_PAIR":
                 for name in ("first", "second"):
-                    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-                        "name": "task_start", "arguments": {"title": name, "goal": "JOB-" + name}}}
-                    raw = subprocess.check_output([bridge["command"], *bridge["args"]],
-                                                  input=json.dumps(call) + "\n", text=True)
-                    result = json.loads(raw)["result"]
-                    assert not result.get("isError"), result
+                    dispatch(name)
                 finish(rid, "已派发两项工作。")
                 continue
             markers = re.findall(r"JOB-([a-z]+)", message)
@@ -81,6 +84,10 @@ def peer(directory):
             record = {"session": session, "cwd": os.getcwd(), "permission": mode}
             with (directory / (key + ".jsonl")).open("a") as log:
                 print(json.dumps(record), file=log)
+            if key == "parent":
+                dispatch("child")
+                finish(rid, "已委派子事项。")
+                continue
             pending = key, rid
             if key == "approval":
                 emit(id=919, method="session/request_permission", params={"sessionId": session,
