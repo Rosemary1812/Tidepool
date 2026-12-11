@@ -134,6 +134,9 @@ class Adapter:
         self.proc.stdin.write(json.dumps(message) + '\n')
         self.proc.stdin.flush()
 
+    def turn_started(self):
+        emit('turn_started')
+
     def report_permission(self, mode, detail=''):
         emit('permission_mode', mode=mode, detail=detail)
 
@@ -225,6 +228,7 @@ class Adapter:
                     'effort': 'low'})
             elif method is None and rid == 'turn':
                 turn_id = rpc['result']['turn']['id']
+                self.turn_started()
                 if self.cancelled:
                     self.send(id='interrupt', method='turn/interrupt',
                               params={'threadId':thread, 'turnId':turn_id})
@@ -292,6 +296,7 @@ class Adapter:
             self.report_permission(self.permission_mode)
             self.send(type='user', session_id=self.binding,
                       message={'role': 'user', 'content': message}, parent_tool_use_id=None)
+            self.turn_started()
             while True:
                 msg = self.receive()
                 if msg is None:

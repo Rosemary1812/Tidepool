@@ -82,6 +82,8 @@ class AcpTurn:
         self.sequence += 1
         self.send(id=self.sequence, method=method, params=params)
         prompting = method == 'session/prompt'
+        if prompting:
+            self.adapter.turn_started()
         deadline = None if prompting else time.monotonic() + 60
         while True:
             rpc = self.adapter.receive(deadline)

@@ -187,7 +187,7 @@ impl App {
             w.chat(aid, format!("ui-event-{}", input.event_id), body, mid, String::new())?;
             Ok(json!(true))
         })?;
-        self.wake(aid);
+        self.wake_pending();
         Ok(json!(true))
     }
 }
