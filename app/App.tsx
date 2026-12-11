@@ -7,6 +7,7 @@ import avatar from "./assets/avatar.svg";
 import { mascotForAgent, type Mascot } from "./sea-mascots";
 import { GenUI } from "./GenUI";
 import { Avatar } from "./Avatar";
+import { RunningSessionCount } from "./RunningSessionCount";
 import { avatarState, type AvatarState } from "./avatar-state";
 
 type State = Awaited<ReturnType<typeof Personal.snapshot>>;
@@ -36,7 +37,8 @@ const permissionChoices = [
 const permissionLabel = (mode: string | undefined) => permissionChoices.find(choice => choice.mode === mode)?.label ?? "待确认";
 const statuses: Record<string, string> = { waiting: "等待协作结果", idle: "随时在这里", connecting: "正在连接", running: "正在处理", starting: "准备执行", approval: "需要你确认", stopping: "正在停止", review: "等待检查", completed: "已完成", failed: "执行失败", error: "连接有问题", cancelled: "已停止", unknown: "需要核查", queued: "等待发送", sent: "已发送", sending: "正在发送", interrupted: "已中断" };
 const status = (value: string) => statuses[value] ?? value;
-const activeTask = (t: Task) => ["queued", "starting", "running", "approval", "stopping"].includes(t.status);
+const canStopTask = (status: string) => ["queued", "starting", "running", "approval", "waiting"].includes(status);
+const activeTask = (t: Task) => canStopTask(t.status) || t.status === "stopping";
 
 function Action(p: { label: string; onPress: () => void; primary?: boolean; disabled?: boolean; id?: string; icon?: string }) {
   return <Button testID={p.id} accessibilityLabel={p.label} disabled={p.disabled} onPress={p.onPress}
@@ -46,9 +48,9 @@ function Action(p: { label: string; onPress: () => void; primary?: boolean; disa
     <Text style={{ fontSize: p.icon ? 20 : 13, color: p.primary ? "#ffffff" : c.muted }}>{p.icon ?? p.label}</Text>
   </Button>;
 }
-function Field(p: { label: string; value: string; onChange: (v: string) => void; placeholder?: string; focus?: boolean }) {
+function Field(p: { id?: string; label: string; value: string; onChange: (v: string) => void; placeholder?: string; focus?: boolean }) {
   return <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>{p.label}</Text>
-    <Input accessibilityLabel={p.label} autoFocus={p.focus} value={p.value} onChange={e => p.onChange(e.value)} placeholder={p.placeholder}
+    <Input testID={p.id} accessibilityLabel={p.label} autoFocus={p.focus} value={p.value} onChange={e => p.onChange(e.value)} placeholder={p.placeholder}
       style={{ height: 38, paddingHorizontal: 10, fontSize: 14, color: c.text, backgroundColor: c.bubble, borderRadius: 9 }} />
   </View>;
 }
@@ -244,7 +246,7 @@ function App() {
           agentId.set(next.selectedAgentId); draft.set(Personal.draft(next.selectedAgentId));
         }
         const previous = state();
-        if (next.sequence !== previous?.sequence || next.selectedAgentId !== previous?.selectedAgentId) {
+        if (next.sequence !== previous?.sequence || next.selectedAgentId !== previous?.selectedAgentId || next.runningSessionCount !== previous?.runningSessionCount) {
           arrivals.clear();
           if (previous?.selectedAgentId === next.selectedAgentId && !reduceMotion()) {
             arrivalTime = Date.now();
@@ -285,6 +287,7 @@ function App() {
   const chatColumn = signal({ x: 0, width: 640 });
   const width = () => viewport().width >= 1024 ? 768 : 640;
   const busy = () => ["running", "stopping"].includes(state()?.mainStatus ?? "");
+  const runningCount = () => connectionError() ? 0 : state()?.runningSessionCount ?? 0;
   const messages = () => state()?.messages.filter(m => m.text || m.content?.length || m.status === "streaming") ?? [];
   const byId = computed(() => new Map(messages().map(m => [m.id, m])));
   // Consecutive replies to one message share the same inline excerpt.
@@ -465,13 +468,17 @@ function App() {
               <If when={state()?.permissionDetail}><Text style={{ color: c.muted, fontSize: 12 }}>{state()?.permissionDetail}</Text></If>
             </View>
           </If>
-          <Action id={toggleId} label={`权限 · ${permissionLabel(state()?.permissionMode)} ▾`} onPress={() => menuFor.set(menuFor() === agentId() ? "" : agentId())} />
+          <View style={{ ...row, alignSelf: "stretch", justifyContent: "space-between" }}>
+            <Action id={toggleId} label={`权限 · ${permissionLabel(state()?.permissionMode)} ▾`} onPress={() => menuFor.set(menuFor() === agentId() ? "" : agentId())} />
+            <If when={!p.inReply && !reply() && panel() !== "profile" && (busy() || tasks().some(activeTask))}><Action label="查看进展" onPress={() => panel.set("profile")} /></If>
+          </View>
           <If when={state()?.effectivePermissionMode && state()?.effectivePermissionMode !== state()?.permissionMode}>
             <Text style={{ fontSize: 12, color: c.muted }}>实际使用{permissionLabel(state()?.effectivePermissionMode)}</Text>
           </If>
         </View>
       </If>
       <Scroll style={{ maxHeight: 180 }}><AttachmentPreview text={p.inReply ? replyDraft() : draft()} /></Scroll>
+      <If when={panel() !== "profile" && Boolean(p.inReply) === Boolean(reply())}><RunningSessionCount count={runningCount()} placement="composer" /></If>
       <View style={{ ...row, gap: 4, padding: 7, borderWidth: 1, borderColor: c.line, borderRadius: 27, backgroundColor: c.card, alignItems: "flex-end" }}>
         <Action label="添加文件" icon="＋" onPress={() => { void attach(Boolean(p.inReply)); }} />
         <Input ref={ref => { if (p.inReply) replyInput = ref; else mainInput = ref; }} autoFocus accessibilityLabel={p.inReply ? "引用回复内容" : `给${state()?.settings.name ?? ""}发消息`}
@@ -488,7 +495,25 @@ function App() {
     </View>;
   }
   function TaskDetail(p: { task: () => Task | undefined }) {
-    const trace = signal(false);
+    const trace = signal(false), submitting = signal(false);
+    const currentStatus = () => p.task()?.status ?? "";
+    const takingInput = () => canStopTask(currentStatus());
+    const canContinue = () => takingInput() || ["completed", "review", "failed", "cancelled"].includes(currentStatus());
+    async function submitFollowup() {
+      const t = p.task(), owner = agentId(), text = followup();
+      if (!t || !text.trim() || submitting() || !canContinue()) return;
+      submitting.set(true);
+      try {
+        await act(async () => {
+          await Personal.continueTask(owner, t.id, text);
+          const key = `task-${t.id}`;
+          if (Personal.draft(key) === text) {
+            Personal.saveDraft(key, "");
+            if (selected() === t.id && followup() === text) followup.set("");
+          }
+        });
+      } finally { submitting.set(false); }
+    }
     return <View style={{ gap: 14 }}>
       <Action label="‹ 最近活动" onPress={() => selected.set("")} />
       <Text style={{ fontSize: 18, fontWeight: "600", color: c.text }}>{p.task()?.title}</Text>
@@ -498,9 +523,11 @@ function App() {
       <If when={p.task()?.error}><Text style={{ fontSize: 13, color: "#b45147" }}>{p.task()?.error}</Text></If>
       <If when={p.task()?.result}><Text style={{ fontSize: 12, color: c.muted }}>执行结果</Text><TextView markdown={p.task()?.result ?? ""} selectable styles={{ root: { fontSize: 14, color: c.text } }} /></If>
       <If when={p.task()?.review}><Text style={{ fontSize: 12, color: c.muted }}>助手检查</Text><TextView markdown={p.task()?.review ?? ""} selectable styles={{ root: { fontSize: 14, color: c.text } }} /></If>
-      <If when={["queued", "running", "starting", "approval", "stopping"].includes(p.task()?.status ?? "")} else={<View style={{ gap: 8 }}><Field label="继续这件事" value={followup()} onChange={v => { followup.set(v); const t = p.task(); if (t) Personal.saveDraft(`task-${t.id}`, v); }} placeholder="补充要求…" /><Action label="继续执行" disabled={!followup().trim() || !["completed", "review", "failed", "cancelled"].includes(p.task()?.status ?? "") || p.task()?.requesterId !== agentId()} onPress={() => { const t = p.task(); if (t) void act(async () => { await Personal.continueTask(agentId(), t.id, followup()); Personal.saveDraft(`task-${t.id}`, ""); followup.set(""); }); }} /></View>}>
-        <Action label="停止这个事项" onPress={() => { const t = p.task(); if (t) void act(() => Personal.stopTask(agentId(), t.id)); }} />
-      </If>
+      <If when={canContinue()}><View style={{ gap: 8 }}>
+        <Field id="task-followup-input" focus={takingInput()} label={takingInput() ? "补充要求" : "继续这件事"} value={followup()} onChange={v => { followup.set(v); const t = p.task(); if (t) Personal.saveDraft(`task-${t.id}`, v); }} placeholder="补充要求…" />
+        <Action label={takingInput() ? "发送补充" : "继续执行"} disabled={!followup().trim() || submitting()} onPress={() => { void submitFollowup(); }} />
+      </View></If>
+      <If when={canStopTask(currentStatus())}><Action label="停止这个事项" disabled={submitting()} onPress={() => { const t = p.task(); if (t) void act(() => Personal.stopTask(agentId(), t.id)); }} /></If>
       <Action label={trace() ? "收起执行记录" : "查看执行记录 ›"} onPress={() => trace.set(!trace())} />
       <If when={trace()}><Text style={{ fontSize: 11, color: c.muted }}>{p.task()?.cwd}</Text><Text style={{ fontSize: 11, lineHeight: 17, color: c.muted, fontFamily: "Menlo" }}>{p.task()?.trace || "尚无记录"}</Text></If>
     </View>;
@@ -553,7 +580,6 @@ function App() {
       <List testID="messages" ref={list} each={messages()} keyExtractor={m => m.id} estimatedItemSize={100} initialScrollAtEnd maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 60 }} style={{ flex: 1 }} contentStyle={{ paddingTop: 10, paddingBottom: 12 }}>{item => <MessageRow message={item} />}</List>
     </If>
     <Each of={state()?.approvals.filter(a => a.status === "pending") ?? []}>{a => <View style={{ width: "92%", maxWidth: width(), alignSelf: "center", padding: 15, gap: 8, borderRadius: 16, borderWidth: 1, borderColor: "#bda580", backgroundColor: c.card }}><Text style={{ fontSize: 14, color: c.text }}>需要你确认</Text><Scroll style={{ maxHeight: 120 }}><Text style={{ fontSize: 11, color: c.muted }}>{a().detail}</Text></Scroll><View style={row}><Action label="拒绝" onPress={() => { void act(() => Personal.approve(agentId(), a().id, false)); }} /><Action label="仅批准本次" primary onPress={() => { void act(() => Personal.approve(agentId(), a().id, true)); }} /></View></View>}</Each>
-    <If when={busy() || tasks().some(activeTask)}><View style={{ ...row, maxWidth: width() - 40, width: "90%", alignSelf: "center", justifyContent: "space-between", paddingTop: 6 }}><Text style={{ fontSize: 11, color: c.muted }}>{busy() ? "正在想…" : "正在推进你的事项"}</Text><Action label="查看进展" onPress={() => panel.set("profile")} /></View></If>
     <If when={state()?.setup === "ready"}><Composer /></If>
     </View>
     <If when={reply()}><View style={{ position: "absolute", top: transcriptTop(), bottom: 0, right: 0, left: 0, pointerEvents: "none",
@@ -562,13 +588,14 @@ function App() {
     <If when={panel() === "profile"}><View style={{ ...(viewport().width < 700 ? { position: "absolute", top: 0, right: 0, bottom: 0, width: Math.min(360, viewport().width) } : { width: 360 }), borderLeftWidth: 1, borderColor: c.line, backgroundColor: c.paper, paddingHorizontal: 20, paddingTop: 28, paddingBottom: 20 }}>
       <View testID="task-panel" style={{ flex: 1, gap: 12 }}>
         <View style={{ ...row, justifyContent: "flex-end" }}><Action label="关闭事项面板" icon="×" onPress={closePanel} /></View>
-        <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 18 }}>
+        <Scroll style={{ flex: 1 }} contentStyle={{ gap: 18 }}>
           <If when={selected()} else={<View style={{ gap: 20 }}>
             <View style={{ alignItems: "center", gap: 10, paddingTop: 4, paddingBottom: 12 }}><Avatar mascot={agentMascot(agentId())} size={84} state={avatarActivity()} /><Text style={{ fontSize: 19, fontWeight: "600", color: c.text }}>{state()?.settings.name ?? ""}</Text></View>
-            <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>最近活动</Text><If when={!tasks().length}><Text style={{ fontSize: 14, color: c.muted, paddingVertical: 8 }}>暂时没有新的待办</Text></If><Each of={tasks().slice(0, showAll() ? undefined : 5)}>{t => <TaskRow task={t} />}</Each><If when={tasks().length > 5}><Action label={showAll() ? "收起" : "查看全部"} onPress={() => showAll.set(!showAll())} /></If></View>
+            <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>最近活动</Text><If when={!tasks().length}><Text style={{ fontSize: 14, color: c.muted, paddingVertical: 8 }}>暂时没有新的待办</Text></If><Each of={tasks().slice(0, showAll() ? undefined : 5)} key={t => t.id}>{t => <TaskRow task={t} />}</Each><If when={tasks().length > 5}><Action label={showAll() ? "收起" : "查看全部"} onPress={() => showAll.set(!showAll())} /></If></View>
             <If when={state()?.setup === "ready"}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity={false} save={s => Personal.saveSettings(agentId(), s)} close={() => {}} /></If>
           </View>}><TaskDetail task={task} /></If>
         </Scroll>
+        <RunningSessionCount count={runningCount()} placement="activity" />
       </View>
     </View></If>
     </View>
