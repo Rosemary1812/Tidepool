@@ -719,6 +719,11 @@ impl Workspace {
         if matches!(status, "failed" | "cancelled" | "unknown") {
             a.retire_task_inputs(tid, t.revision);
         }
+        // A user-authored revision may have no input cap. Carry the task ceiling
+        // and the worker's confirmed mode onto the automatic report turn.
+        let report_permission = q.permission_cap.unwrap_or(Permission::Full)
+            .min(task_ceiling(t))
+            .min(a.effective_permission.unwrap_or_default());
         let assignee = t.assignee_id.clone();
         let requester = t.requester_id.clone();
         let parent = t.parent_id.clone();
@@ -748,7 +753,7 @@ impl Workspace {
             parent_assignment,
         );
         recipient.queue.last_mut().unwrap().revision = revision;
-        recipient.queue.last_mut().unwrap().permission_cap = q.permission_cap;
+        recipient.queue.last_mut().unwrap().permission_cap = Some(report_permission);
         let msg = recipient.messages.last_mut().unwrap();
         msg.related_agent_id = assignee;
         msg.related_task_id = tid.clone();
@@ -1037,6 +1042,40 @@ mod tests {
         assert_eq!(report.related_agent_id, design);
         assert_eq!(report.related_task_id, parent);
     }
+    #[test]
+    fn automatic_report_after_user_followup_inherits_worker_and_task_limits() {
+        let project = std::env::current_dir().unwrap();
+        for (parent_mode, worker_mode) in [
+            (Permission::Ask, Permission::Ask),
+            (Permission::Full, Permission::Ask),
+            (Permission::Full, Permission::Full),
+        ] {
+            let mut w = configured_workspace();
+            let owner = w.main.clone();
+            let parent = w.member_mut(&owner).unwrap();
+            parent.settings.workspace = project.to_str().unwrap().into();
+            parent.permission = Permission::Full;
+            parent.effective_permission = Some(parent_mode);
+            let spawned = w.assign(
+                &owner, &json!({"title":"核验","goal":"读文件"}), false, false, &project
+            ).unwrap();
+            let tid = text(&spawned, "id");
+            let original = begin(&mut w, &tid);
+            w.assign(&owner, &json!({"id":tid,"goal":"补充文件名"}), true, true, &project).unwrap();
+            w.finish(&tid, &original, "旧版", "review", "");
+            assert!(w.members[&owner].queue.is_empty());
+
+            let revised = begin(&mut w, &tid);
+            assert!(revised.permission_cap.is_none());
+            w.member_mut(&tid).unwrap().effective_permission = Some(worker_mode);
+            w.finish(&tid, &revised, "完成", "review", "");
+            let report = &w.members[&owner].queue[0];
+            assert!(report.assignment.is_none());
+            assert!(report.text.contains(&revised.id));
+            assert!(report.permission_cap == Some(worker_mode.min(parent_mode)));
+        }
+    }
+
     #[test]
     fn user_supplement_invalidates_old_run_and_stale_review() {
         let mut w = configured_workspace();
