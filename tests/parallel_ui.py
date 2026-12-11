@@ -8,12 +8,15 @@ from concurrent.futures import ThreadPoolExecutor
 from parallel_tasks import ROOT, Run
 
 
+NATIVE_BUILD_AND_TEST_TIMEOUT = 15 * 60
+
+
 def check(run):
     nsh = os.environ.get("NSH_BIN", str(ROOT / "toolchain/nsh/target/debug/nsh"))
 
     def native(case):
         subprocess.run([nsh, "test", "app/ParallelTasks.test.tsx", "--target", "macos", "--filter", case],
-                       env=run.env, cwd=ROOT, check=True, timeout=300)
+                       env=run.env, cwd=ROOT, check=True, timeout=NATIVE_BUILD_AND_TEST_TIMEOUT)
 
     run.start()
     run.connect("custom")
@@ -23,7 +26,7 @@ def check(run):
     with ThreadPoolExecutor(max_workers=1) as pool:
         test = pool.submit(native, "direct a running task")
         run.wait(lambda s: test.done() or any(t["id"] == first and t["revision"] == 2 for t in s["tasks"]),
-                 "native supplement", 300)
+                 "native supplement", NATIVE_BUILD_AND_TEST_TIMEOUT)
         run.release("first")
         test.result()
     view = run.rpc("snapshot")
