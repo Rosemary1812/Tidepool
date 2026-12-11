@@ -88,6 +88,10 @@ def peer(directory):
             record = {"session": session, "cwd": os.getcwd(), "permission": mode}
             with (directory / (key + ".jsonl")).open("a") as log:
                 print(json.dumps(record), file=log)
+            if key == "parent":
+                call_tool("task_start", {"title": "child", "goal": "JOB-child"})
+                finish(rid, "已委派子事项。")
+                continue
             pending = key, rid
             if key == "approval":
                 emit(id=919, method="session/request_permission", params={"sessionId": session,

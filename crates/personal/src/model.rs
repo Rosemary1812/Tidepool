@@ -629,6 +629,36 @@ impl Workspace {
         }
         Ok(json!({"id":task.id,"agent_id":to,"status":"queued"}))
     }
+    pub fn stop_task(
+        &mut self, caller: &str, tid: &str, user: bool,
+    ) -> Result<Option<(String, String)>, String> {
+        let idx = self.tasks.iter().position(|t| t.id == tid && self.can_direct(t, caller, user))
+            .ok_or("找不到相关事项")?;
+        let task = &self.tasks[idx];
+        let target = self.executor(task).to_owned();
+        let worker = self.member(&target)?;
+        let inputs: Vec<_> = worker.queue.iter()
+            .filter(|q| q.assignment.as_deref() == Some(tid)).cloned().collect();
+        if inputs.is_empty() {
+            if task.status == "cancelled" { return Ok(None); }
+            if task.status != "waiting" { return Err("事项未在执行".into()); }
+            // Waiting for a child owns no engine turn to interrupt.
+            let cap = task_ceiling(task).min(worker.effective_permission.unwrap_or_default());
+            self.tasks[idx].status = "cancelled".into();
+            self.tasks[idx].error = "事项已取消".into();
+            self.report(idx, cap);
+            return Ok(None);
+        }
+        let mut active = None;
+        for q in inputs {
+            if q.status == "queued" {
+                self.finish(&target, &q, "", "cancelled", "事项已取消");
+            } else if q.status == "sending" {
+                active = Some((target.clone(), q.id));
+            }
+        }
+        Ok(active)
+    }
     pub fn finish(&mut self, aid: &str, q: &Input, reply: &str, status: &str, reason: &str) {
         let a = self.members.get_mut(aid).unwrap();
         let (executed, _) = a.running_engine();
@@ -696,9 +726,8 @@ impl Workspace {
                 t.parent_id == *tid
                     && !matches!(t.status.as_str(), "completed" | "failed" | "cancelled")
             });
-        let Some(t) = self.tasks.iter_mut().find(|t| &t.id == tid) else {
-            return;
-        };
+        let Some(idx) = self.tasks.iter().position(|t| &t.id == tid) else { return };
+        let t = &mut self.tasks[idx];
         if q.revision != 0 && t.revision != q.revision {
             t.trace.push_str(&format!(
                 "\n第 {} 版执行记录（已被新要求替代）：{} {}\n",
@@ -724,16 +753,25 @@ impl Workspace {
         let report_permission = q.permission_cap.unwrap_or(Permission::Full)
             .min(task_ceiling(t))
             .min(a.effective_permission.unwrap_or_default());
+        self.report(idx, report_permission);
+    }
+    fn report(&mut self, idx: usize, report_permission: Permission) {
+        let t = &self.tasks[idx];
+        let tid = &t.id;
+        let worker = &self.members[self.executor(t)];
         let assignee = t.assignee_id.clone();
         let requester = t.requester_id.clone();
         let parent = t.parent_id.clone();
         let report = format!(
             "{} 的事项报告：{}（task_id={}，requirements_revision={}，worker_request_id={}，{}）\n{}\n{}",
-            a.settings.name, t.title, t.id, t.revision, t.turn, status, reply, reason
+            worker.settings.name, t.title, t.id, t.revision, t.turn, t.status, t.result, t.error
         );
-        let read = format!(
-            "以下是执行结果材料：\n{report}\n请对照要求检查，再用 task_review 或 task_continue 跟进。"
-        );
+        let instructions = match t.status.as_str() {
+            "cancelled" => "该事项已停止，保留此记录，等待新的要求。",
+            "unknown" => "该事项的执行结果待核查，请保留现场，等待用户核实。",
+            _ => "请对照要求检查，再用 task_review 或 task_continue 跟进。",
+        };
+        let read = format!("以下是执行结果材料：\n{report}\n{instructions}");
         let parent_task = self.tasks.iter().find(|p| p.id == parent);
         let parent_assignment = parent_task.map(|p| p.id.clone());
         let revision = parent_task.map(|p| p.revision).unwrap_or(0);
@@ -1042,6 +1080,37 @@ mod tests {
         assert_eq!(report.related_agent_id, design);
         assert_eq!(report.related_task_id, parent);
     }
+    #[test]
+    fn stopping_a_waiting_task_keeps_its_child_running_and_preserves_the_late_report() {
+        let mut w = configured_workspace();
+        let owner = w.main.clone();
+        let parent_worker = create(&mut w, &owner, "协调", "pi");
+        let child_worker = create(&mut w, &owner, "执行", "pi");
+        let parent = assign(&mut w, &owner, &parent_worker);
+        let first = begin(&mut w, &parent_worker);
+        let child = assign(&mut w, &parent_worker, &child_worker);
+        let child_input = begin(&mut w, &child_worker);
+        w.finish(&parent_worker, &first, "已委派", "review", "");
+        assert_eq!(w.tasks[0].status, "waiting");
+        assert!(w.members[&parent_worker].queue.is_empty());
+
+        assert!(w.stop_task(&owner, &parent, true).unwrap().is_none());
+        assert!(w.stop_task(&owner, &parent, true).unwrap().is_none());
+        assert_eq!(w.tasks[0].status, "cancelled");
+        assert_eq!(w.tasks[1].status, "running");
+        assert!(w.members[&child_worker].sending());
+        assert_eq!(w.members[&owner].queue.len(), 1);
+        assert!(w.members[&owner].queue[0].text.contains("事项已取消"));
+
+        w.finish(&child_worker, &child_input, "完整结果", "review", "");
+        assert_eq!(w.tasks[0].status, "cancelled");
+        assert_eq!(w.tasks[1].result, "完整结果");
+        assert!(w.members[&parent_worker].queue.is_empty());
+        let receipt = w.members[&parent_worker].messages.last().unwrap();
+        assert_eq!(receipt.related_task_id, child);
+        assert!(receipt.text.contains("完整结果"));
+    }
+
     #[test]
     fn automatic_report_after_user_followup_inherits_worker_and_task_limits() {
         let project = std::env::current_dir().unwrap();

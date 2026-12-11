@@ -84,3 +84,20 @@ test("parallel tasks: inspect the interrupted task after restarting", async () =
   await app.press("查看执行记录 ›");
   await app.press("关闭事项面板");
 });
+
+test("parallel tasks: stop a parent while its child keeps running", async () => {
+  const app = await openChat();
+  await app.waitFor("仅批准本次");
+  await app.press("仅批准本次");
+  await app.waitFor("1 个 session 在运行");
+  await app.press("id:avatar");
+  await app.waitFor("等待协作结果");
+  await app.press("id:task-panel >> label:parent");
+  await app.waitFor("等待协作结果 · 第 1 轮");
+  await app.press("停止这个事项");
+  await app.waitFor("已停止 · 第 1 轮");
+  await app.press("‹ 最近活动");
+  await app.press("id:task-panel >> label:child");
+  await app.waitFor("正在处理 · 第 1 轮");
+  await app.waitFor("1 个 session 在运行");
+});
