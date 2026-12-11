@@ -104,6 +104,10 @@ impl Personal {
     pub async fn reconnect(agent_id: String) -> Result<(), String> {
         call("main_restart", json!({"agentId":agent_id})).await
     }
+    /// Set the requested permission mode for future turns of this chat.
+    pub async fn set_permission(agent_id: String, mode: String) -> Result<(), String> {
+        call("set_permission", json!({"agentId":agent_id, "mode":mode})).await
+    }
     /// Persist settings and reconnect the idle coordinator.
     pub async fn save_settings(agent_id: String, settings: Settings) -> Result<(), String> {
         let mut args = json!(settings);

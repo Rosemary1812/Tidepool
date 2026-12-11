@@ -22,7 +22,7 @@ for line in sys.stdin:
  v=json.loads(line); method=v.get('method')
  if method=='initialize': emit({'id':v['id'],'result':{}})
  elif method in ('thread/start','thread/resume'):
-  emit({'id':v['id'],'result':{'thread':{'id':'fixture-thread'}}})
+  emit({'id':v['id'],'result':{'sandbox':{'type':'readOnly'},'approvalsReviewer':'user','approvalPolicy':'on-request','thread':{'id':'fixture-thread'}}})
  elif method=='turn/start':
   with (home/'effects.txt').open('a') as f: f.write('effect\n')
   if mode=='lose-receipt': sys.exit(0)

@@ -57,6 +57,7 @@ struct App {
     root: PathBuf,
     address: String,
     tokens: Arc<Mutex<HashMap<String, String>>>,
+    workspace_approvals: Arc<Mutex<HashMap<String, mpsc::Sender<bool>>>>,
     controls: Arc<Mutex<HashMap<String, mpsc::Sender<runtime::Control>>>>,
     connections: Arc<Mutex<HashMap<String, ConnectionCheck>>>,
 }
@@ -75,6 +76,50 @@ impl App {
             .map_err(|e| e.to_string())?;
         db.state = next;
         Ok(result)
+    }
+    fn approve_workspace(&self, aid: &str, token: &str, method: &str, args: &Value) -> Result<(), String> {
+        let live = || {
+            self.tokens.lock().unwrap().contains_key(token)
+                && self.db.lock().unwrap().state.member(aid).is_ok_and(|a| a.status == "running")
+        };
+        let key = id();
+        let (tx, rx) = mpsc::channel();
+        self.workspace_approvals.lock().unwrap().insert(key.clone(), tx);
+        let result: Result<&str, String> = (|| {
+            self.edit(|w| {
+                let a = w.member_mut(aid)?;
+                let turn = a.queue.iter().find(|q| q.status == "sending").ok_or("回合已结束")?;
+                a.approvals.push(Approval {
+                    id: key.clone(), task_id: turn.assignment.clone().unwrap_or_default(),
+                    method: format!("workspace/{method}"), detail: format!("{method}（4 分钟后过期）\n{args}"),
+                    status: "pending".into(),
+                });
+                Ok(())
+            })?;
+            let deadline = std::time::Instant::now() + Duration::from_secs(240);
+            loop {
+                if std::time::Instant::now() >= deadline { break Ok("expired"); }
+                if !live() { break Ok("expired"); }
+                match rx.recv_timeout(Duration::from_millis(200)) {
+                    Ok(true) => break Ok("accept"),
+                    Ok(false) => break Ok("decline"),
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(_) => break Ok("expired"),
+                }
+            }
+        })();
+        self.workspace_approvals.lock().unwrap().remove(&key);
+        let status: &str = result?;
+        self.edit(|w| {
+            if let Some(p) = w.member_mut(aid)?.approvals.iter_mut().find(|p| p.id == key) {
+                p.status = status.into();
+            }
+            Ok(())
+        })?;
+        if status != "accept" || !live() {
+            return Err("用户未授权此操作或回合已结束".into());
+        }
+        Ok(())
     }
     fn wake(&self, aid: &str) {
         if !self
@@ -131,6 +176,16 @@ impl App {
         }
         let snapshot = || self.db.lock().unwrap().state.view(&aid);
         match method {
+            "set_permission" => self.edit(|w| {
+                let mode = serde_json::from_value(args["mode"].clone()).map_err(|_| "无效权限模式")?;
+                let member = w.member_mut(&aid)?;
+                member.permission = mode;
+                if !member.queue.iter().any(|q| q.status == "sending") {
+                    member.effective_permission = None;
+                    member.permission_detail.clear();
+                }
+                Ok(json!(true))
+            }),
             "snapshot" => {
                 let db = self.db.lock().unwrap();
                 let mut view = db.state.view(&aid)?;
@@ -281,6 +336,8 @@ impl App {
                         || changed_command
                         || restore_default_model
                     {
+                        a.effective_permission = None;
+                        a.permission_detail.clear();
                         a.session = id();
                         let context = a.messages.iter().rev().take(24).collect::<Vec<_>>();
                         let context = context
@@ -296,6 +353,7 @@ impl App {
                                     "内核交接历史（供参考，不重做任何既往动作）：\n{context}\n未完成事项：{}" ,json!(outstanding)
                                 ),
                                 assignment: None,
+                                permission_cap: None,
                                 status: "handoff".into(),
                                 revision: 0,
                             };
@@ -468,6 +526,11 @@ impl App {
                     .iter()
                     .find(|p| p.id == mid && p.status == "pending")
                     .ok_or("请求已过期")?;
+                if p.method.starts_with("workspace/") {
+                    let sender = self.workspace_approvals.lock().unwrap().remove(&mid).ok_or("请求已过期")?;
+                    sender.send(decision == "accept").map_err(|_| "请求已过期")?;
+                    return Ok(json!(true));
+                }
                 self.control(&aid, runtime::Control::Approval(p.id.clone(), decision))?;
                 Ok(json!(true))
             }
@@ -682,6 +745,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         root: root.clone(),
         address: endpoint.address.clone(),
         tokens: Default::default(),
+        workspace_approvals: Default::default(),
         controls: Default::default(),
         connections: Default::default(),
     };
@@ -698,8 +762,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .find(|h| h.field.equiv("Authorization"))
             .and_then(|h| h.value.as_str().strip_prefix("Bearer "))
-            .unwrap_or("");
-        let engine = app.tokens.lock().unwrap().get(auth).cloned();
+            .unwrap_or("").to_owned();
+        let engine = app.tokens.lock().unwrap().get(&auth).cloned();
         let body = if auth != endpoint.token && engine.is_none() {
             Err("连接认证失败".into())
         } else {
@@ -713,7 +777,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         };
         let method = text(&request, "method");
-        if method == "connect_agent" && engine.is_none() {
+        if let Some(aid) = &engine
+            && matches!(method.as_str(), "agent_create" | "task_start" | "task_continue" | "task_stop" | "task_review" | "memory_update")
+            && app.db.lock().unwrap().state.member(aid).ok().and_then(|a| a.effective_permission) != Some(model::Permission::Full)
+        {
+            let token = auth;
+            let aid = aid.clone();
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let args = &request["args"];
+                let result = app.approve_workspace(&aid, &token, &method, args)
+                    .and_then(|_| app.api(&method, args, Some(&aid)));
+                respond(req, result);
+            });
+        } else if method == "connect_agent" && engine.is_none() {
             // A CLI handshake can take seconds. Keep snapshots and active engines responsive.
             let app = app.clone();
             std::thread::spawn(move || respond(req, app.api(&method, &request["args"], None)));

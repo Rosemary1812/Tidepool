@@ -28,6 +28,12 @@ const c = {
 };
 const row: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 8 };
 const defaultSettings: Settings = { acpName: "", acpCommand: "", acpArgs: [], acpModel: "", name: "", duty: "", kernel: "", workspace: "", piPath: "pi", codexPath: "codex", provider: "", model: "" };
+const permissionChoices = [
+  { mode: "ask", label: "需要确认" },
+  { mode: "auto", label: "自动审批" },
+  { mode: "full", label: "完全访问" },
+] as const;
+const permissionLabel = (mode: string | undefined) => permissionChoices.find(choice => choice.mode === mode)?.label ?? "待确认";
 const statuses: Record<string, string> = { waiting: "等待协作结果", idle: "随时在这里", connecting: "正在连接", running: "正在处理", starting: "准备执行", approval: "需要你确认", stopping: "正在停止", review: "等待检查", completed: "已完成", failed: "执行失败", error: "连接有问题", cancelled: "已停止", unknown: "需要核查", queued: "等待发送", sent: "已发送", sending: "正在发送", interrupted: "已中断" };
 const status = (value: string) => statuses[value] ?? value;
 const activeTask = (t: Task) => ["queued", "starting", "running", "approval", "stopping"].includes(t.status);
@@ -355,9 +361,10 @@ function App() {
     if (inReply) replyDraft.set(value); else draft.set(value);
     try { Personal.saveDraft(key, value); } catch (e) { notice.set(String(e)); }
   }
+  const savingPermission = signal(false);
   async function send(inReply = false) {
     const original = inReply ? replyDraft() : draft(), value = original.trim(), key = inReply ? reply()?.id : agentId();
-    if (!key || !value || sending() || state()?.setup !== "ready") return;
+    if (!key || !value || savingPermission() || sending() || state()?.setup !== "ready") return;
     sending.set(true); notice.set("");
     try {
       await Personal.send(agentId(), Personal.newId(), value, inReply ? key : "");
@@ -433,9 +440,37 @@ function App() {
   }
   function Composer(p: { inReply?: boolean }) {
     const height = signal(22);
+    const menuFor = signal("");
+    const toggleId = p.inReply ? "reply-permission" : "permission";
+    async function selectPermission(mode: typeof permissionChoices[number]["mode"]) {
+      if (savingPermission()) return;
+      const id = agentId();
+      savingPermission.set(true);
+      try {
+        await act(async () => {
+          await Personal.setPermission(id, mode);
+          menuFor.set("");
+        });
+      } finally { savingPermission.set(false); }
+    }
     const hasDraft = () => Boolean((p.inReply ? replyDraft() : draft()).trim());
     const stopping = () => state()?.mainStatus === "stopping";
     return <View style={{ width: "100%", maxWidth: width(), alignSelf: "center", paddingHorizontal: 20, paddingBottom: 18, paddingTop: 8 }}>
+      <If when={state()?.setup === "ready"}>
+        <View style={{ alignItems: "flex-start", gap: 2 }}>
+          <If when={menuFor() === agentId()}>
+            <View style={{ gap: 4, padding: 8, backgroundColor: c.card, borderWidth: 1, borderColor: c.line, borderRadius: 14 }}>
+              <View style={row}><Each of={permissionChoices.slice()}>{choice => <Action id={`${toggleId}-${choice().mode}`} label={choice().label} primary={state()?.permissionMode === choice().mode} disabled={savingPermission()} onPress={() => { void selectPermission(choice().mode); }} />}</Each></View>
+              <Text style={{ color: c.muted, fontSize: 12 }}>更改从下一轮对话生效</Text>
+              <If when={state()?.permissionDetail}><Text style={{ color: c.muted, fontSize: 12 }}>{state()?.permissionDetail}</Text></If>
+            </View>
+          </If>
+          <Action id={toggleId} label={`权限 · ${permissionLabel(state()?.permissionMode)} ▾`} onPress={() => menuFor.set(menuFor() === agentId() ? "" : agentId())} />
+          <If when={state()?.effectivePermissionMode && state()?.effectivePermissionMode !== state()?.permissionMode}>
+            <Text style={{ fontSize: 12, color: c.muted }}>实际使用{permissionLabel(state()?.effectivePermissionMode)}</Text>
+          </If>
+        </View>
+      </If>
       <Scroll style={{ maxHeight: 180 }}><AttachmentPreview text={p.inReply ? replyDraft() : draft()} /></Scroll>
       <View style={{ ...row, gap: 4, padding: 7, borderWidth: 1, borderColor: c.line, borderRadius: 27, backgroundColor: c.card, alignItems: "flex-end" }}>
         <Action label="添加文件" icon="＋" onPress={() => { void attach(Boolean(p.inReply)); }} />
@@ -444,7 +479,7 @@ function App() {
           onCompositionChange={e => composing.set(e.composing)} multiline submitBehavior="submit" onSubmit={() => { void send(p.inReply); }} onContentSizeChange={e => height.set(Math.max(22, Math.min(132, e.size.height)))}
           style={{ flex: 1, height: height() + 10, paddingHorizontal: 4, paddingVertical: 5, fontSize: 16, lineHeight: 22, color: c.text, placeholderColor: c.muted }} />
         <If when={!busy() || hasDraft()}>
-          <Action id={p.inReply ? "reply-send" : "send"} label="发送消息" icon="↑" primary disabled={sending() || !hasDraft()} onPress={() => { void send(p.inReply); }} />
+          <Action id={p.inReply ? "reply-send" : "send"} label="发送消息" icon="↑" primary disabled={savingPermission() || sending() || !hasDraft()} onPress={() => { void send(p.inReply); }} />
         </If>
         <If when={busy()}>
           <Action id={p.inReply ? "reply-stop" : "stop"} label={stopping() ? "正在停止回复" : "停止回复"} icon="■" disabled={stopping()} onPress={() => { void act(() => Personal.stop(agentId())); }} />

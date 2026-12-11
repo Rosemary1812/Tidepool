@@ -86,6 +86,7 @@ fn start(app: &App, member: &Member, token: &str) -> Result<Process, String> {
     cmd.env("PERSONAL_KERNEL", &settings.kernel)
         .env("PERSONAL_ENDPOINT", format!("http://{}/rpc", app.address))
         .env("PERSONAL_ENGINE_TOKEN", token)
+        .env("PERSONAL_PERMISSION_MODE", member.permission.label())
         .env("PERSONAL_AGENT_ID", &member.id)
         .env("PERSONAL_AGENT_SESSION", &member.session)
         .env("PERSONAL_AGENT_DIR", &dir)
@@ -153,6 +154,10 @@ pub fn actor(app: App, aid: &str, rx: mpsc::Receiver<Control>) {
                     m.status = "waiting".into();
                     return Ok(None);
                 }
+                let assigned_cap = w.member(aid)?.queue.iter().find(|q| q.status == "queued")
+                    .and_then(|q| q.assignment.as_ref())
+                    .and_then(|id| w.tasks.iter().find(|t| &t.id == id))
+                    .map(model::task_ceiling).unwrap_or(model::Permission::Full);
                 let member = w.member_mut(aid)?;
                 let handoff = member
                     .queue
@@ -173,7 +178,17 @@ pub fn actor(app: App, aid: &str, rx: mpsc::Receiver<Control>) {
                 if let Some(m) = member.messages.iter_mut().find(|m| m.id == q.id) {
                     m.status = "sending".into()
                 }
-                let member = member.clone();
+                let mode = q.permission_cap.unwrap_or(member.permission).min(member.permission).min(assigned_cap);
+                member.effective_permission = None;
+                member.permission_detail.clear();
+                if member.settings.kernel == "pi" {
+                    member.effective_permission = Some(if mode == model::Permission::Auto {
+                        member.permission_detail = "Pi 不提供自动审批，涉及更改的工具会询问你".into();
+                        model::Permission::Ask
+                    } else { mode });
+                }
+                let mut member = member.clone();
+                member.permission = mode;
                 if let Some(t) = w
                     .tasks
                     .iter_mut()
@@ -336,6 +351,17 @@ fn run_turn(
                         body.push_str(&txt)
                     }
                     failure = text(&v["message"], "errorMessage");
+                }
+                "permission_mode" => {
+                    let mode: model::Permission = serde_json::from_value(v["mode"].clone())
+                        .map_err(|_| "内核报告了无效的权限模式")?;
+                    if mode > member.permission { return Err("内核权限超过对话授权".into()); }
+                    app.edit(|w| {
+                        let a = w.member_mut(aid)?;
+                        a.effective_permission = Some(mode);
+                        a.permission_detail = text(&v, "detail");
+                        Ok(())
+                    })?;
                 }
                 "extension_ui_request" => {
                     let key = id();
