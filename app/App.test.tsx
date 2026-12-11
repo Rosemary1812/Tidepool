@@ -26,6 +26,7 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     await app.press("id:avatar");
     await app.waitFor("id:task-panel");
     await app.waitFor("id:agent-activity");
+    expect(app.shows("id:routines-section")).toBe(true);
     await app.press("整理项目进展 7");
     expect(app.shows("UI_FIXTURE_TRACE: this is fixture output, not an engine execution.")).toBe(false);
     await app.press("查看执行记录 ›");
@@ -40,9 +41,8 @@ for (const appearance of ["light", "dark"] satisfies ("light" | "dark")[]) {
     expect(app.shows("工作目录")).toBe(false);
     await app.press("id:engine-settings");
     await app.press("id:engine-manage");
-    await app.press("id:manage-choice-pi");
-    expect(app.shows("Pi 程序路径")).toBe(true);
-    await app.press("id:engine-return");
+    await app.waitFor("id:local-engine-list");
+    await app.press("关闭应用设置");
     await app.waitFor("id:engine-apply");
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:engine-dialog"));

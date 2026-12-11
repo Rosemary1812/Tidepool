@@ -6,9 +6,7 @@ test("choose Devin, approve a workspace tool and receive a delegated Claude repl
   await app.waitFor("id:agent-小满");
   await app.press("id:avatar");
   await app.press("id:engine-settings");
-  await app.press("id:engine-manage");
-  await app.press("id:manage-choice-devin");
-  await app.press("id:engine-use");
+  await app.press("id:engine-choice-devin");
   await app.press("id:engine-apply");
   await app.waitUntil(() => !app.shows("id:engine-dialog"));
   await app.press("关闭事项面板");
