@@ -37,6 +37,18 @@ pub struct Message {
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "native", derive(JsObject))]
+pub struct Routine {
+    pub id: String,
+    pub title: String,
+    pub prompt: String,
+    pub frequency: String,
+    pub time: String,
+    pub weekdays: Vec<u32>,
+    pub timezone: String,
+    pub enabled: bool,
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "native", derive(JsObject))]
 pub struct Task {
     #[serde(default)]
     pub permission_ceiling: String,
@@ -131,6 +143,8 @@ pub struct Snapshot {
     pub pi_session: String,
     pub messages: Vec<Message>,
     pub tasks: Vec<Task>,
+    #[serde(default)]
+    pub routines: Vec<Routine>,
     pub approvals: Vec<Approval>,
     pub memories: Vec<Memory>,
     pub settings: Settings,
@@ -140,7 +154,7 @@ pub struct Endpoint {
     pub address: String,
     pub token: String,
 }
-pub const DAEMON_PROTOCOL: u64 = 2;
+pub const DAEMON_PROTOCOL: u64 = 3;
 
 pub fn compatible_daemon(snapshot: &serde_json::Value) -> bool {
     snapshot["daemon_protocol"].as_u64().is_some_and(|version| version >= DAEMON_PROTOCOL)

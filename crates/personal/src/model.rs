@@ -44,6 +44,8 @@ pub struct Member {
     pub memories: Vec<Memory>,
     #[serde(default)]
     pub memory_records: Vec<Value>,
+    #[serde(default)]
+    pub routines: Vec<routines::ScheduledRoutine>,
     pub queue: Vec<Input>,
     pub approvals: Vec<Approval>,
 }
@@ -63,6 +65,7 @@ impl Member {
             messages: vec![],
             memories: vec![],
             memory_records: vec![],
+            routines: vec![],
             queue: vec![],
             approvals: vec![],
         }
@@ -76,7 +79,7 @@ impl Member {
             "migration"
         }
     }
-    fn require_connection(&self) -> Result<(), String> {
+    pub fn require_connection(&self) -> Result<(), String> {
         if self.setup() != "ready" {
             return Err("请先为这个助手连接本地 Agent".into());
         }
@@ -218,6 +221,7 @@ impl Workspace {
                 .filter(|t| t.assignee_id == aid || t.requester_id == aid)
                 .cloned()
                 .collect(),
+            routines: a.routines.iter().map(|r| r.plan.clone()).collect(),
             approvals: a.approvals.clone(),
             memories: a.memories.clone(),
         })

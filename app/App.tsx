@@ -6,6 +6,7 @@ import { AttachmentPreview, Media } from "./Media";
 import avatar from "./assets/avatar.svg";
 import { mascotForAgent, type Mascot } from "./sea-mascots";
 import { GenUI } from "./GenUI";
+import { RoutinesSection } from "./RoutinesSection";
 import { Avatar } from "./Avatar";
 import { avatarState, type AvatarState } from "./avatar-state";
 
@@ -565,6 +566,7 @@ function App() {
         <Scroll style={{ flexShrink: 1 }} contentStyle={{ gap: 18 }}>
           <If when={selected()} else={<View style={{ gap: 20 }}>
             <View style={{ alignItems: "center", gap: 10, paddingTop: 4, paddingBottom: 12 }}><Avatar mascot={agentMascot(agentId())} size={84} state={avatarActivity()} /><Text style={{ fontSize: 19, fontWeight: "600", color: c.text }}>{state()?.settings.name ?? ""}</Text></View>
+            <RoutinesSection snapshot={state} refresh={refresh} />
             <View style={{ gap: 6 }}><Text style={{ fontSize: 12, color: c.muted }}>最近活动</Text><If when={!tasks().length}><Text style={{ fontSize: 14, color: c.muted, paddingVertical: 8 }}>暂时没有新的待办</Text></If><Each of={tasks().slice(0, showAll() ? undefined : 5)}>{t => <TaskRow task={t} />}</Each><If when={tasks().length > 5}><Action label={showAll() ? "收起" : "查看全部"} onPress={() => showAll.set(!showAll())} /></If></View>
             <If when={state()?.setup === "ready"}><SettingsPanel mascot={agentMascot(agentId())} value={state()?.settings ?? defaultSettings} identity={false} save={s => Personal.saveSettings(agentId(), s)} close={() => {}} /></If>
           </View>}><TaskDetail task={task} /></If>
