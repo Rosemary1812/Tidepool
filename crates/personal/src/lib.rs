@@ -15,7 +15,9 @@ pub struct Presentation {
     pub id: String,
     pub kind: String,
     pub version: u32,
+    #[serde(default)]
     pub agent_id: String,
+    #[serde(default)]
     pub session: String,
     pub data: String,
 }
@@ -178,6 +180,8 @@ pub struct Snapshot {
     pub error: String,
     pub pi_session: String,
     pub messages: Vec<Message>,
+    #[serde(default)]
+    pub received_files: Vec<Message>,
     pub tasks: Vec<Task>,
     #[serde(default)]
     pub routines: Vec<Routine>,
@@ -194,6 +198,7 @@ pub const DAEMON_PROTOCOL: u64 = 3;
 
 pub fn compatible_daemon(snapshot: &serde_json::Value) -> bool {
     snapshot["daemon_protocol"].as_u64().is_some_and(|version| version >= DAEMON_PROTOCOL)
+        && snapshot["received_files"].is_array()
 }
 
 pub fn data_dir() -> PathBuf {
